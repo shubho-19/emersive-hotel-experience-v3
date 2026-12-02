@@ -79,6 +79,24 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
 - **Interior:** chairs and tables are CC0 Poly Haven GLBs (meshopt + WebP, registered in `ASSETS.md`), loaded only for the entered room and preloaded during the approach. The shell, bed, sofa and joinery stay procedural.
 - **Controls:** scene controls are map-style floating groups in `src/ui/ViewControls.tsx`.
 
+**Recorded decision (realism Stage 1: tower and waterfront, approved 2026-12-03):** this supersedes the Phase 1 façade assumption.
+- **Building:**
+  - a slab tower of 35 guest floors on a 7 m lobby podium
+  - 12 rooms per floor: six on the river façade (+Z, rooms 01–06) and six on the city façade (−Z, rooms 07–12); the ends are solid stone
+  - 6 m bays with 2.4 m balconies recessed into deep limestone frames
+  - two lower stepped wings with roof gardens
+  - all dimensions live in `src/data/building.json`, read by both the app and Blender
+  - the three vacant rooms keep their numbers, floors and types
+- **Pipeline:** `blender/build_exterior.py` (Blender 5.3) builds the exterior and bakes two Cycles lightmap sets, then exports a meshopt GLB (see `blender/README.md`).
+  - The browser crossfades the bakes in an unlit material (`src/scene/baked.ts`), with procedural paving, stone and planting detail.
+  - One balcony-bay module is instanced over every bay, baked once per façade.
+  - Exterior budget: 3 MB at most. Measured: about 1.0 MB on desktop, 0.69 MB on mobile.
+- **Time of day:** the switch is golden hour (on, the default) or night (off). Baked surfaces, the sky, haze, fog, water, city, glass and lamps all follow the same value.
+- **Setting:** a river bend in front of the river façade, a canal to the west and one avenue behind the hotel, loosely based on a reference map and left unnamed. The near bank has only a few low villas, and a hazy skyline sits across the river.
+  - Water is a shader with no reflection pass.
+  - Cars on the avenue and boats on the river are instanced and pause with background motion.
+- **Still to come:** the room interiors are still the Phase 2 procedural rooms. Stage 2 replaces room 2106 with a Blender-built, baked interior.
+
 ### Experience, motion, performance, and access
 
 - Keep the interface minimal, premium, cinematic, and grounded in realistic architecture and interiors. Favor believable scale, material response, lighting, and considered composition over decorative effects.

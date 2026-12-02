@@ -3,7 +3,7 @@ import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import { Html } from '@react-three/drei';
 import { Vector3 } from 'three';
 import { ROOMS, roomIndexOf, type VacantRoom } from '../data/rooms';
-import { BALCONY_DEPTH, FLOOR_HEIGHT, GLAZING, roomSlot } from '../data/building';
+import { BALCONY_DEPTH, GLAZING, floorBase, roomSlot } from '../data/building';
 import { useApp } from '../state/appState';
 import { GLAZING_CENTRE_Y, WINDOW_OFFSET } from './FacadeWindows';
 
@@ -28,7 +28,7 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
   const [nx, , nz] = slot.normal;
   const position: [number, number, number] = [
     slot.position[0] + nx * WINDOW_OFFSET,
-    (room.floor - 1) * FLOOR_HEIGHT + GLAZING_CENTRE_Y,
+    floorBase(room.floor) + GLAZING_CENTRE_Y,
     slot.position[2] + nz * WINDOW_OFFSET,
   ];
 

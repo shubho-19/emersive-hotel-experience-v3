@@ -10,9 +10,13 @@ export function hasWebgl(): boolean {
   }
 }
 
-/** Simple quality tier: lower pixel-ratio cap on small or low-core devices. */
-export function maxPixelRatio(): number {
+/** Simple quality tier: small screens and low-core devices get a lower pixel ratio and half-size lightmaps. */
+export function lowDetail(): boolean {
   const small = window.matchMedia('(max-width: 767px)').matches;
   const lowCore = (navigator.hardwareConcurrency ?? 8) <= 4;
-  return small || lowCore ? 1.25 : 1.5;
+  return small || lowCore;
+}
+
+export function maxPixelRatio(): number {
+  return lowDetail() ? 1.25 : 1.5;
 }

@@ -3,9 +3,14 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
 import {
   BackSide,
+  BufferGeometry,
   Color,
+  Float32BufferAttribute,
+  IcosahedronGeometry,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Shape,
+  ShapeGeometry,
   ShaderMaterial,
   Vector3,
   type DirectionalLight,
@@ -14,21 +19,40 @@ import {
   type InstancedMesh,
   type Mesh,
 } from 'three';
+import { AVENUE, CANAL, RIVER, SITE } from '../data/building';
 import { writeInstances, type InstanceTransform } from './instancing';
 import { ambient } from './ambient';
 import { eased } from './daylight';
-import { ROADS, ROAD_HALF_WIDTH, ROAD_LENGTH, Traffic } from './Traffic';
+import { bakedUniforms } from './baked';
+import { River, waterUniforms } from './Water';
+import { Boats } from './Boats';
+import { ROAD_LENGTH, Traffic } from './Traffic';
 
-/** Dusk haze colour. The sky's horizon uses the same colour, so distant towers dissolve into it rather than cutting out. */
-export const HORIZON = '#6a5650';
-/** Daytime haze: pale, cool blue-grey. */
-const HORIZON_DAY = '#bfccd9';
+/**
+ * Time of day: `eased()` is 1 at golden hour and 0 at night. The sun matches the Blender bake
+ * (build_exterior.py, STATES): low in the west-north-west, across the river.
+ */
+function sunFrom(azimuthDeg: number, elevationDeg: number): Vector3 {
+  const a = (azimuthDeg * Math.PI) / 180;
+  const e = (elevationDeg * Math.PI) / 180;
+  return new Vector3(-Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e));
+}
+const SUN = sunFrom(50, 11);
+const MOON = sunFrom(-30, 42);
 
-/** The live horizon colour, shared by the sky, the haze ring and the fog so they always match. */
-const horizon = new Color(HORIZON);
+/** Haze colour at golden hour and at night. The sky's horizon uses it too, so distant towers dissolve. */
+const HORIZON_GOLDEN = new Color('#d9a585');
+const HORIZON_NIGHT = new Color('#2a2834');
+/** The live horizon colour, shared by the sky, the haze ring, the fog and the water. */
+const horizon = new Color().copy(HORIZON_GOLDEN);
 
 /** Gradient dome with a drifting cloud deck, drawn in one pass and centred on the camera. */
-const skyUniforms = { uTime: { value: 0 }, uDay: { value: 0 }, uHorizon: { value: horizon } };
+const skyUniforms = {
+  uTime: { value: 0 },
+  uDay: { value: 1 },
+  uHorizon: { value: horizon },
+  uSun: { value: SUN },
+};
 const skyMaterial = new ShaderMaterial({
   side: BackSide,
   depthWrite: false,
@@ -45,6 +69,7 @@ const skyMaterial = new ShaderMaterial({
     uniform float uTime;
     uniform float uDay;
     uniform vec3 uHorizon;
+    uniform vec3 uSun;
     varying vec3 vDir;
 
     float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -62,30 +87,29 @@ const skyMaterial = new ShaderMaterial({
     void main() {
       vec3 dir = normalize(vDir);
       float h = dir.y;
-      vec3 zenith = mix(vec3(0.010, 0.016, 0.040), vec3(0.070, 0.150, 0.400), uDay);
-      vec3 upper = mix(vec3(0.035, 0.050, 0.100), vec3(0.200, 0.340, 0.600), uDay);
-      vec3 horizon = uHorizon;
-      vec3 below = mix(vec3(0.012, 0.012, 0.016), vec3(0.200, 0.220, 0.250), uDay);
-      vec3 sky = mix(upper, zenith, smoothstep(0.2, 0.85, h));
-      vec3 c = h > 0.0 ? mix(horizon, sky, smoothstep(0.0, 0.28, h)) : mix(horizon, below, smoothstep(0.08, 0.4, -h)); // stays hazy past the ground edge
+      vec3 zenith = mix(vec3(0.004, 0.007, 0.018), vec3(0.10, 0.19, 0.40), uDay);
+      vec3 upper = mix(vec3(0.012, 0.016, 0.034), vec3(0.42, 0.44, 0.52), uDay);
+      vec3 below = mix(vec3(0.010, 0.010, 0.014), vec3(0.30, 0.24, 0.20), uDay);
+      vec3 sky = mix(upper, zenith, smoothstep(0.12, 0.8, h));
+      vec3 c = h > 0.0 ? mix(uHorizon, sky, smoothstep(0.0, 0.3, h)) : mix(uHorizon, below, smoothstep(0.06, 0.4, -h));
 
-      // Sun glow matching the key light: low and amber at dusk, higher and white by day.
-      vec3 sun = normalize(mix(vec3(-0.85, 0.12, 0.5), vec3(-0.6, 0.55, 0.4), uDay));
-      float toSun = max(dot(dir, sun), 0.0);
-      c += mix(vec3(0.30, 0.13, 0.05) * pow(toSun, 6.0), vec3(0.6, 0.55, 0.45) * pow(toSun, 40.0), uDay) * smoothstep(-0.02, 0.1, h);
+      // Low golden sun: a wide warm halo and a soft disc. Gone at night.
+      float toSun = max(dot(dir, uSun), 0.0);
+      c += uDay * (vec3(0.55, 0.26, 0.08) * pow(toSun, 5.0) + vec3(1.2, 0.8, 0.45) * pow(toSun, 90.0) + vec3(8.0, 6.0, 3.5) * smoothstep(0.9993, 0.9997, toSun));
+      // City glow low on the horizon at night.
+      c += (1.0 - uDay) * vec3(0.06, 0.035, 0.025) * smoothstep(0.25, 0.0, abs(h));
 
       // Cloud deck: project the view ray onto a high plane, drift it slowly, thin it out toward the horizon.
       if (h > 0.0) {
         vec2 uv = dir.xz / (h + 0.08) * 1.6 + vec2(uTime * 0.012, uTime * 0.004);
         float n = fbm(uv);
-        float density = smoothstep(0.42, 0.75, n) * smoothstep(0.0, 0.18, h);
-        float lit = pow(toSun, 2.0);
-        vec3 duskCloud = mix(vec3(0.06, 0.055, 0.075), vec3(0.36, 0.19, 0.11), lit);
-        vec3 dayCloud = mix(vec3(0.50, 0.54, 0.60), vec3(0.92, 0.91, 0.89), 0.4 + 0.6 * lit);
-        vec3 cloud = mix(duskCloud, dayCloud, uDay);
-        // Long streaks low on the horizon, like distant stratus.
+        float density = smoothstep(0.46, 0.78, n) * smoothstep(0.0, 0.2, h);
+        float lit = pow(toSun, 2.5);
+        vec3 goldenCloud = mix(vec3(0.42, 0.34, 0.36), vec3(1.15, 0.66, 0.38), lit);
+        vec3 nightCloud = vec3(0.022, 0.024, 0.036) + vec3(0.03, 0.018, 0.012) * smoothstep(0.3, 0.0, h);
+        vec3 cloud = mix(nightCloud, goldenCloud, uDay);
         float streak = smoothstep(0.55, 0.8, fbm(vec2(uv.x * 0.35, uv.y * 3.0))) * smoothstep(0.22, 0.03, h);
-        c = mix(c, cloud, clamp(density * 0.85 + streak * 0.35, 0.0, 1.0));
+        c = mix(c, cloud, clamp(density * 0.75 + streak * 0.4, 0.0, 1.0));
       }
       gl_FragColor = vec4(c, 1.0);
       #include <colorspace_fragment>
@@ -116,7 +140,7 @@ function Sky() {
  * which layers depth into the skyline more cheaply than volumetric fog.
  */
 const hazeMaterial = new ShaderMaterial({
-  side: BackSide, // seen from inside the ring
+  side: BackSide,
   transparent: true,
   depthWrite: false,
   fog: false,
@@ -131,7 +155,7 @@ const hazeMaterial = new ShaderMaterial({
     uniform vec3 uColor;
     varying float vY;
     void main() {
-      float a = 0.62 * (1.0 - smoothstep(0.0, 1.0, vY));
+      float a = 0.5 * (1.0 - smoothstep(0.0, 1.0, vY));
       gl_FragColor = vec4(uColor, a);
       #include <colorspace_fragment>
     }`,
@@ -148,7 +172,7 @@ function Haze() {
       onBeforeRender={(_r, _s, camera) => ref.current?.position.set(camera.position.x, 0, camera.position.z)}
       raycast={() => null}
     >
-      <cylinderGeometry args={[560, 560, 180, 48, 1, true]} onUpdate={(g) => g.translate(0, 90, 0)} />
+      <cylinderGeometry args={[900, 900, 240, 48, 1, true]} onUpdate={(g) => g.translate(0, 120, 0)} />
     </mesh>
   );
 }
@@ -159,62 +183,70 @@ function rand(n: number): number {
   return x - Math.floor(x);
 }
 
-const GRID = 44;
-const RANGE = 760;
-const CLEAR_RADIUS = 90; // the hotel's plaza and surrounding park
-const KERB = ROAD_HALF_WIDTH + 3; // road plus pavement
+/** The far bank bends toward the viewer at both ends, as the river curves around the site. */
+export const farBankZ = (x: number) => RIVER.farBank - 0.00009 * x * x;
 
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
 
-/** Shrinks a footprint half-width so the block stops at the pavement of any street along that axis. */
-function clearOfRoads(centre: number, half: number, roads: readonly number[]): number {
-  return roads.reduce((h, road) => {
-    const gap = Math.abs(centre - road) - KERB;
-    return gap < h ? Math.max(4, gap) : h;
-  }, half);
-}
-
-const ROAD_X = ROADS.filter((r) => r.axis === 'z').map((r) => r.offset); // streets running along Z sit at fixed X
-const ROAD_Z = ROADS.filter((r) => r.axis === 'x').map((r) => r.offset);
+const CANAL_MID = (CANAL.x0 + CANAL.x1) / 2;
+const clearOfSite = (x: number, z: number, margin: number) =>
+  x > SITE.x0 - margin && x < SITE.x1 + margin && z > SITE.z0 - margin && z < RIVER.bank + margin;
 
 /**
- * Surrounding city: low-rise near the hotel, rising to a skyline further out, with a few distant towers.
- * Floor 12 looks into the city, floor 21 across the skyline, floor 32 over all of it.
+ * The city: a hazy skyline across the river, low-rise blocks inland that rise further out, and only a
+ * few villas along the near bank, so the water and the hotel stay the subject.
  */
-const buildings: InstanceTransform[] = [];
-for (let gx = -RANGE; gx <= RANGE; gx += GRID) {
-  for (let gz = -RANGE; gz <= RANGE; gz += GRID) {
-    const seed = gx * 0.37 + gz * 1.91;
-    const x = gx + (rand(seed) - 0.5) * 12;
-    const z = gz + (rand(seed + 1) - 0.5) * 12;
-    const r = Math.hypot(x, z);
-    if (r < CLEAR_RADIUS || r > RANGE) continue;
-    const halfX = clearOfRoads(x, 8 + rand(seed + 3) * 8, ROAD_X);
-    const halfZ = clearOfRoads(z, 8 + rand(seed + 4) * 8, ROAD_Z);
-    const tall = rand(seed + 2);
-    const landmark = r > 320 && tall > 0.97;
-    const height = landmark ? 110 + rand(seed + 5) * 40 : 10 + tall ** 2.5 * (22 + 68 * smoothstep(140, 560, r));
-    buildings.push({
-      position: [x, 0, z],
-      scale: [halfX * 2, height, halfZ * 2],
-    });
-  }
-}
+const buildings: InstanceTransform[] = (() => {
+  const out: InstanceTransform[] = [];
+  const add = (x: number, z: number, hx: number, hz: number, h: number) =>
+    out.push({ position: [x, 0, z], rotationY: (rand(x * 0.13 + z) - 0.5) * 0.12, scale: [hx * 2, h, hz * 2] });
 
-const cityUniforms = { uDay: { value: 0 } };
-const CITY_DUSK = new Color('#15171c');
-const CITY_DAY = new Color('#7b8088');
+  // Inland, beyond the avenue.
+  for (let gx = -1150; gx <= 1150; gx += 42) {
+    for (let gz = AVENUE.z - 34; gz >= -1150; gz -= 42) {
+      const seed = gx * 0.37 + gz * 1.91;
+      const x = gx + (rand(seed) - 0.5) * 10;
+      const z = gz + (rand(seed + 1) - 0.5) * 10;
+      if (Math.abs(x - CANAL_MID) < 34 || rand(seed + 7) < 0.22) continue;
+      const r = Math.hypot(x, z);
+      const tall = rand(seed + 2);
+      const landmark = r > 420 && tall > 0.975;
+      const h = landmark ? 95 + rand(seed + 5) * 60 : 7 + tall ** 2.6 * (14 + 60 * smoothstep(150, 700, r));
+      add(x, z, 7 + rand(seed + 3) * 9, 7 + rand(seed + 4) * 9, h);
+    }
+  }
+  // Across the river: a denser skyline with clusters of towers.
+  for (let gx = -1500; gx <= 1500; gx += 46) {
+    for (let gz = 0; gz <= 1000; gz += 46) {
+      const seed = gx * 1.13 + gz * 0.71 + 99;
+      const x = gx + (rand(seed) - 0.5) * 14;
+      const z = farBankZ(x) + 70 + gz + (rand(seed + 1) - 0.5) * 14;
+      if (rand(seed + 7) < 0.15) continue;
+      const tall = rand(seed + 2);
+      const tower = tall > 0.86;
+      const h = tower ? 70 + rand(seed + 5) * 120 : 12 + tall ** 2 * 46;
+      add(x, z, tower ? 9 + rand(seed + 3) * 6 : 9 + rand(seed + 3) * 10, tower ? 9 + rand(seed + 4) * 6 : 9 + rand(seed + 4) * 10, h);
+    }
+  }
+  // A few low villas along the near bank, either side of the hotel grounds.
+  for (let x = -1100; x <= 1100; x += 38) {
+    for (const z of [10, 48]) {
+      const seed = x * 3.7 + z;
+      if (Math.abs(x - CANAL_MID) < 30 || clearOfSite(x, z, 30) || rand(seed) < 0.45) continue;
+      add(x + (rand(seed + 1) - 0.5) * 8, z, 6 + rand(seed + 2) * 5, 6 + rand(seed + 3) * 5, 6 + rand(seed + 4) * 9);
+    }
+  }
+  return out;
+})();
+
+const cityUniforms = { uDay: { value: 1 } };
 
 /** Lit and unlit windows drawn procedurally from world position: no textures to load or licence. */
 function cityMaterial(): MeshStandardMaterial {
-  const material = new MeshStandardMaterial({
-    color: '#15171c',
-    roughness: 0.85,
-    metalness: 0.1,
-  });
+  const material = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.85, metalness: 0.05 });
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uDay = cityUniforms.uDay;
     shader.vertexShader = shader.vertexShader
@@ -230,10 +262,7 @@ function cityMaterial(): MeshStandardMaterial {
         vCityNormal = normalize(mat3(cityModel) * normal);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        '#include <common>\nuniform float uDay;\nvarying vec3 vCityPos;\nvarying vec3 vCityNormal;',
-      )
+      .replace('#include <common>', '#include <common>\nuniform float uDay;\nvarying vec3 vCityPos;\nvarying vec3 vCityNormal;')
       .replace(
         '#include <emissivemap_fragment>',
         `#include <emissivemap_fragment>
@@ -243,11 +272,10 @@ function cityMaterial(): MeshStandardMaterial {
         vec2 f = fract(cell);
         float pane = step(0.16, f.x) * step(f.x, 0.84) * step(0.22, f.y) * step(f.y, 0.82);
         float rnd = fract(sin(dot(floor(cell), vec2(12.9898, 78.233)) + floor(vCityPos.x * 0.02) * 7.0) * 43758.5453);
-        float lit = step(0.76, rnd) * step(3.0, vCityPos.y);
-        vec3 warm = mix(vec3(1.0, 0.62, 0.32), vec3(0.85, 0.88, 1.0), step(0.95, rnd)) * (0.1 + (rnd - 0.76) * 0.9);
-        // By day the lights read as dark glass.
-        totalEmissiveRadiance += (1.0 - uDay) * side * pane * (lit * warm + (1.0 - lit) * vec3(0.010, 0.014, 0.024));
-        diffuseColor.rgb *= 1.0 - uDay * side * pane * 0.55;`,
+        float lit = step(0.72, rnd) * step(3.0, vCityPos.y);
+        vec3 warm = mix(vec3(1.0, 0.62, 0.32), vec3(0.85, 0.88, 1.0), step(0.95, rnd)) * (0.12 + (rnd - 0.72) * 0.9);
+        totalEmissiveRadiance += (1.0 - uDay) * side * pane * (lit * warm + (1.0 - lit) * vec3(0.008, 0.011, 0.02));
+        diffuseColor.rgb *= 1.0 - side * pane * mix(0.75, 0.5, uDay);`,
       );
   };
   return material;
@@ -257,13 +285,17 @@ function City() {
   const ref = useRef<InstancedMesh>(null);
   const material = useMemo(cityMaterial, []);
   useLayoutEffect(() => {
-    if (ref.current) writeInstances(ref.current, buildings);
+    const mesh = ref.current;
+    if (!mesh) return;
+    writeInstances(mesh, buildings);
+    const c = new Color();
+    buildings.forEach((b, i) => mesh.setColorAt(i, c.set(FACADE_TONES[Math.floor(rand(b.position[0] * 0.31 + b.position[2] * 0.17) * FACADE_TONES.length)]!)));
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     return () => material.dispose();
   }, [material]);
   useFrame(() => {
-    material.color.lerpColors(CITY_DUSK, CITY_DAY, cityUniforms.uDay.value);
+    material.color.setScalar(0.12 + 0.88 * cityUniforms.uDay.value);
   });
-
   return (
     <instancedMesh ref={ref} args={[undefined, material, buildings.length]} raycast={() => null}>
       {/* Base at y = 0 so the instance scale is the building height. */}
@@ -271,83 +303,216 @@ function City() {
     </instancedMesh>
   );
 }
+/** Façade tones across the city: pale render, warm stone, concrete greys and a few blue-glass towers. */
+const FACADE_TONES = ['#d8d0c2', '#c9bba5', '#b5ada2', '#9c9a96', '#e6e1d8', '#8d98a3', '#a9a092', '#7f8a94'];
 
-const roadStrips: InstanceTransform[] = ROADS.map((road) => ({
-  position: road.axis === 'x' ? [0, 0.03, road.offset] : [road.offset, 0.03, 0],
-  rotationY: road.axis === 'x' ? 0 : Math.PI / 2,
-  scale: [ROAD_LENGTH, 1, ROAD_HALF_WIDTH * 2],
-}));
-
-/** Warm street lamps along both pavements, spaced like a real avenue. Heads only: the poles vanish at this scale. */
-const LAMP_SPACING = 32;
-const lamps: InstanceTransform[] = [];
-for (const road of ROADS) {
-  for (let s = -ROAD_LENGTH / 2; s <= ROAD_LENGTH / 2; s += LAMP_SPACING) {
-    for (const side of [-1, 1]) {
-      const across = road.offset + side * (ROAD_HALF_WIDTH + 1);
-      lamps.push({
-        position: road.axis === 'x' ? [s, 7, across] : [across, 7, s],
-      });
+/** Rain trees along both banks, the avenue and inland parks: one draw call. */
+const trees: (InstanceTransform & { tone: number })[] = (() => {
+  const out: (InstanceTransform & { tone: number })[] = [];
+  const add = (x: number, z: number, s: number, seed: number) =>
+    out.push({ position: [x, s * 0.9, z], rotationY: rand(seed) * 6, scale: [s, s * 0.75, s], tone: rand(seed + 9) });
+  for (let x = -1500; x <= 1500; x += 8) {
+    for (let row = 0; row < 3; row++) {
+      const seed = x * 0.7 + row * 13;
+      if (rand(seed) < 0.25) continue;
+      add(x + (rand(seed + 1) - 0.5) * 6, farBankZ(x) + 8 + row * 14 + rand(seed + 2) * 8, 4 + rand(seed + 3) * 3, seed);
     }
   }
-}
+  for (let x = -1100; x <= 1100; x += 14) {
+    for (const side of [-1, 1]) {
+      const z = AVENUE.z + side * (AVENUE.halfWidth + 4);
+      if (Math.abs(x - CANAL_MID) < 16 || (side === 1 && x > SITE.x0 - 4 && x < SITE.x1 + 4)) continue;
+      add(x, z, 3 + rand(x + side) * 1.2, x * 1.3 + side);
+    }
+  }
+  for (let x = -1100; x <= 1100; x += 11) {
+    const seed = x * 2.3;
+    const z = RIVER.bank - 8 - rand(seed) * 30;
+    if (Math.abs(x - CANAL_MID) < 16 || clearOfSite(x, z, 6) || rand(seed + 1) < 0.35) continue;
+    add(x, z, 3.5 + rand(seed + 2) * 2.5, seed);
+  }
+  return out;
+})();
 
-const lampMaterial = new MeshBasicMaterial({ color: '#ffc98f' });
-const groundMaterial = new MeshStandardMaterial({ color: '#1a1b1e', roughness: 1 });
-
-/** Colours and intensities at dusk (0) and by day (1), blended by the time-of-day value. */
-const TIMES = {
-  horizon: [new Color(HORIZON), new Color(HORIZON_DAY)],
-  hemiSky: [new Color('#8fa3c4'), new Color('#cfe0f5')],
-  hemiGround: [new Color('#1f1d1c'), new Color('#4d4a45')],
-  hemiIntensity: [0.55, 1.05],
-  sun: [new Color('#ffc896'), new Color('#fff4e6')],
-  sunIntensity: [1.4, 2.0],
-  sunPosition: [new Vector3(-160, 60, 90), new Vector3(-120, 170, 90)],
-  lamp: [new Color('#ffc98f'), new Color('#55585e')],
-  ground: [new Color('#1a1b1e'), new Color('#4a4d52')],
-} as const;
-const lerp = (pair: readonly [number, number], t: number) => pair[0] + (pair[1] - pair[0]) * t;
-
-function Streets() {
-  const roadRef = useRef<InstancedMesh>(null);
-  const lampRef = useRef<InstancedMesh>(null);
+function Trees() {
+  const ref = useRef<InstancedMesh>(null);
+  const geometry = useMemo(() => new IcosahedronGeometry(1, 1), []);
   useLayoutEffect(() => {
-    if (roadRef.current) writeInstances(roadRef.current, roadStrips);
-    if (lampRef.current) writeInstances(lampRef.current, lamps);
-  }, []);
+    const mesh = ref.current;
+    if (!mesh) return;
+    writeInstances(mesh, trees);
+    const dark = new Color('#3c5229');
+    const light = new Color('#6b7d3c');
+    const c = new Color();
+    trees.forEach((t, i) => mesh.setColorAt(i, c.lerpColors(dark, light, t.tone)));
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    return () => geometry.dispose();
+  }, [geometry]);
   return (
-    <>
-      <instancedMesh ref={roadRef} args={[undefined, undefined, roadStrips.length]} raycast={() => null}>
-        <boxGeometry args={[1, 0.04, 1]} />
-        <meshStandardMaterial color="#121315" roughness={0.6} metalness={0.2} />
-      </instancedMesh>
-      <instancedMesh ref={lampRef} args={[undefined, undefined, lamps.length]} raycast={() => null}>
-        <sphereGeometry args={[0.3, 8, 6]} />
-        <primitive object={lampMaterial} attach="material" />
-      </instancedMesh>
-    </>
+    <instancedMesh ref={ref} args={[geometry, undefined, trees.length]} raycast={() => null}>
+      <meshStandardMaterial roughness={0.95} flatShading />
+    </instancedMesh>
   );
 }
 
-/** Sky, haze, city, streets with traffic, ground, and dusk lighting. Reflections come from a one-off generated environment. */
+/** Ground on both banks with the river and canal cut out, plus the vertical embankments. */
+function groundGeometries() {
+  const far = new Shape();
+  const xs = Array.from({ length: 65 }, (_, i) => -1600 + i * 50);
+  far.moveTo(-1600, -1700);
+  xs.forEach((x) => far.lineTo(x, -farBankZ(x)));
+  far.lineTo(1600, -1700);
+  const farGeometry = new ShapeGeometry(far);
+
+  // Vertical embankment strips: [x0, z0, x1, z1] segments along the far bank and the near bank outside the site.
+  const segments: [number, number, number, number][] = [];
+  xs.slice(1).forEach((x, i) => segments.push([xs[i]!, farBankZ(xs[i]!), x, farBankZ(x)]));
+  segments.push([-1600, RIVER.bank, CANAL.x0, RIVER.bank], [SITE.x1, RIVER.bank, 1600, RIVER.bank]);
+  segments.push([CANAL.x0, -1600, CANAL.x0, RIVER.bank], [CANAL.x1, -1600, CANAL.x1, SITE.z0]);
+  const positions: number[] = [];
+  for (const [x0, z0, x1, z1] of segments) {
+    const top = 0;
+    const bottom = RIVER.level - 0.6;
+    positions.push(x0, top, z0, x1, top, z1, x1, bottom, z1, x0, top, z0, x1, bottom, z1, x0, bottom, z0);
+  }
+  const banks = new BufferGeometry();
+  banks.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  banks.computeVertexNormals();
+  return { farGeometry, banks };
+}
+
+const groundMaterial = new MeshStandardMaterial({ color: '#8a7f6e', roughness: 1 });
+// Break the city ground into parkland, paved plots and worn patches from world position.
+groundMaterial.onBeforeCompile = (shader) => {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nvarying vec2 vGround;')
+    .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = (modelMatrix * vec4(transformed, 1.0)).xz;');
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying vec2 vGround;
+      float gHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float gNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(gHash(i), gHash(i + vec2(1, 0)), u.x), mix(gHash(i + vec2(0, 1)), gHash(i + vec2(1, 1)), u.x), u.y);
+      }`,
+    )
+    .replace(
+      '#include <color_fragment>',
+      `#include <color_fragment>
+      float park = smoothstep(0.55, 0.7, gNoise(vGround / 70.0));
+      float worn = gNoise(vGround / 9.0) * 0.5 + gNoise(vGround / 2.5) * 0.5;
+      diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.75, 0.42), park);
+      diffuseColor.rgb *= 0.82 + 0.3 * worn;`,
+    );
+};
+const bankMaterial = new MeshStandardMaterial({ color: '#6e675c', roughness: 0.9, side: 2 });
+const roadMaterial = new MeshStandardMaterial({ color: '#3a3b3d', roughness: 0.75, metalness: 0.1 });
+const lampMaterial = new MeshBasicMaterial({ color: '#ffc98f' });
+
+function Ground() {
+  const { farGeometry, banks } = useMemo(groundGeometries, []);
+  useLayoutEffect(
+    () => () => {
+      farGeometry.dispose();
+      banks.dispose();
+    },
+    [farGeometry, banks],
+  );
+  const nearDepth = RIVER.bank + 1600;
+  const westWidth = CANAL.x0 + 1600;
+  const eastWidth = 1600 - CANAL.x1;
+  return (
+    <group raycast={() => null}>
+      <mesh geometry={farGeometry} material={groundMaterial} rotation-x={-Math.PI / 2} raycast={() => null} />
+      <mesh material={groundMaterial} rotation-x={-Math.PI / 2} position={[-1600 + westWidth / 2, 0, RIVER.bank - nearDepth / 2]} raycast={() => null}>
+        <planeGeometry args={[westWidth, nearDepth]} />
+      </mesh>
+      <mesh material={groundMaterial} rotation-x={-Math.PI / 2} position={[CANAL.x1 + eastWidth / 2, 0, RIVER.bank - nearDepth / 2]} raycast={() => null}>
+        <planeGeometry args={[eastWidth, nearDepth]} />
+      </mesh>
+      <mesh geometry={banks} material={bankMaterial} raycast={() => null} />
+      {/* The avenue, and its bridge over the canal. */}
+      <mesh material={roadMaterial} position={[0, 0.03, AVENUE.z]} raycast={() => null}>
+        <boxGeometry args={[ROAD_LENGTH, 0.04, AVENUE.halfWidth * 2]} />
+      </mesh>
+      <mesh material={bankMaterial} position={[CANAL_MID, -0.3, AVENUE.z]} raycast={() => null}>
+        <boxGeometry args={[CANAL.x1 - CANAL.x0 + 2, 0.62, AVENUE.halfWidth * 2 + 4]} />
+      </mesh>
+    </group>
+  );
+}
+
+/** Warm street lamps along both pavements of the avenue. Heads only: the poles vanish at this scale. */
+const LAMP_SPACING = 30;
+const lamps: InstanceTransform[] = [];
+for (let s = -ROAD_LENGTH / 2; s <= ROAD_LENGTH / 2; s += LAMP_SPACING) {
+  for (const side of [-1, 1]) lamps.push({ position: [s, 7, AVENUE.z + side * (AVENUE.halfWidth + 1)] });
+}
+
+function StreetLamps() {
+  const ref = useRef<InstancedMesh>(null);
+  useLayoutEffect(() => {
+    if (ref.current) writeInstances(ref.current, lamps);
+  }, []);
+  return (
+    <instancedMesh ref={ref} args={[undefined, lampMaterial, lamps.length]} raycast={() => null}>
+      <sphereGeometry args={[0.3, 8, 6]} />
+    </instancedMesh>
+  );
+}
+
+/** Colours and intensities at night (0) and at golden hour (1), blended by the time-of-day value. */
+const TIMES = {
+  horizon: [HORIZON_NIGHT, HORIZON_GOLDEN],
+  zenith: [new Color('#0a1020'), new Color('#5d7fae')],
+  hemiSky: [new Color('#25304a'), new Color('#b8c2d8')],
+  hemiGround: [new Color('#0d0c0c'), new Color('#6a5644')],
+  hemiIntensity: [0.35, 0.8],
+  sun: [new Color('#9fb4ff'), new Color('#ffbe86')],
+  sunIntensity: [0.12, 2.6],
+  lamp: [new Color('#ffc98f'), new Color('#7c7368')],
+  ground: [new Color('#24221f'), new Color('#8a7f6e')],
+  bank: [new Color('#1c1a18'), new Color('#6e675c')],
+  road: [new Color('#141516'), new Color('#3a3b3d')],
+  deep: [new Color('#05080b'), new Color('#3b4842')],
+  sunColour: [new Color('#9fb4ff'), new Color('#ffb877')],
+  fog: [0.0008, 0.0009],
+} as const;
+const lerp = (pair: readonly [number, number], t: number) => pair[0] + (pair[1] - pair[0]) * t;
+
+/** Sky, haze, river, banks, city, avenue with traffic, boats, and the live lights for moving things. */
 export function Surroundings({ day }: { day: boolean }) {
   const fog = useThree((s) => s.scene.fog) as FogExp2 | null;
   const hemi = useRef<HemisphereLight>(null);
   const sun = useRef<DirectionalLight>(null);
   const applied = useRef(-1);
 
-  // One place applies the time of day to everything outside the shaders' own uniforms.
+  // One place applies the time of day to everything outside the baked lightmaps.
   useFrame(() => {
     const t = eased();
     if (t === applied.current) return;
     applied.current = t;
     horizon.lerpColors(...TIMES.horizon, t);
-    fog?.color.copy(horizon);
+    if (fog) {
+      fog.color.copy(horizon);
+      fog.density = lerp(TIMES.fog, t);
+    }
     skyUniforms.uDay.value = t;
     cityUniforms.uDay.value = t;
+    bakedUniforms.uNight.value = 1 - t;
+    waterUniforms.uNight.value = 1 - t;
+    waterUniforms.uHorizon.value.copy(horizon);
+    waterUniforms.uZenith.value.lerpColors(...TIMES.zenith, t);
+    waterUniforms.uDeep.value.lerpColors(...TIMES.deep, t);
+    waterUniforms.uSunColor.value.lerpColors(...TIMES.sunColour, t);
+    waterUniforms.uSunDir.value.lerpVectors(MOON, SUN, t).normalize();
     lampMaterial.color.lerpColors(...TIMES.lamp, t);
     groundMaterial.color.lerpColors(...TIMES.ground, t);
+    bankMaterial.color.lerpColors(...TIMES.bank, t);
+    roadMaterial.color.lerpColors(...TIMES.road, t);
     if (hemi.current) {
       hemi.current.color.lerpColors(...TIMES.hemiSky, t);
       hemi.current.groundColor.lerpColors(...TIMES.hemiGround, t);
@@ -356,85 +521,67 @@ export function Surroundings({ day }: { day: boolean }) {
     if (sun.current) {
       sun.current.color.lerpColors(...TIMES.sun, t);
       sun.current.intensity = lerp(TIMES.sunIntensity, t);
-      sun.current.position.lerpVectors(...TIMES.sunPosition, t);
+      sun.current.position.lerpVectors(MOON, SUN, t).normalize().multiplyScalar(400);
     }
   }, -1);
 
   return (
     <>
-      <fogExp2 attach="fog" args={[HORIZON, 0.0012]} />
+      <fogExp2 attach="fog" args={[HORIZON_GOLDEN, 0.0009]} />
       <Sky />
       <Haze />
-      <hemisphereLight ref={hemi} args={['#8fa3c4', '#1f1d1c', 0.55]} />
-      <directionalLight ref={sun} position={[-160, 60, 90]} intensity={1.4} color="#ffc896" />
+      <hemisphereLight ref={hemi} args={['#b8c2d8', '#6a5644', 0.8]} />
+      <directionalLight ref={sun} position={SUN.clone().multiplyScalar(400)} intensity={2.6} color="#ffbe86" />
       {/* Reflections are captured once per time of day; switching remounts and recaptures. */}
-      {day ? <DayEnvironment key="day" /> : <DuskEnvironment key="dusk" />}
+      {day ? <GoldenEnvironment key="golden" /> : <NightEnvironment key="night" />}
+      <River />
+      <Ground />
       <City />
-      <Streets />
+      <Trees />
+      <StreetLamps />
       <Traffic />
-      <mesh rotation-x={-Math.PI / 2} raycast={() => null}>
-        <circleGeometry args={[1400, 48]} />
-        <primitive object={groundMaterial} attach="material" />
-      </mesh>
+      <Boats />
     </>
   );
 }
 
-/** Dusk sky colour for reflections, with warm light low in the west. */
-function DuskEnvironment() {
+/** Golden-hour reflections: a warm low sun across the river and a blue upper sky. */
+function GoldenEnvironment() {
   return (
     <Environment frames={1} resolution={128}>
-      <color attach="background" args={['#283247']} />
+      <color attach="background" args={['#9b929a']} />
+      <Lightformer form="rect" intensity={1.0} color="#9fb3d3" position={[0, 50, 0]} rotation-x={Math.PI / 2} scale={[200, 200, 1]} />
       <Lightformer
         form="rect"
-        intensity={2.2}
-        color="#ffb47a"
-        position={[-60, 4, 0]}
-        rotation-y={Math.PI / 2}
-        scale={[160, 12, 1]}
+        intensity={3.2}
+        color="#ffb071"
+        position={SUN.clone().multiplyScalar(60).setY(6)}
+        onUpdate={(self) => self.lookAt(0, 6, 0)}
+        scale={[150, 14, 1]}
       />
-      <Lightformer
-        form="rect"
-        intensity={0.6}
-        color="#6f86b0"
-        position={[0, 50, 0]}
-        rotation-x={Math.PI / 2}
-        scale={[200, 200, 1]}
-      />
-      <Lightformer
-        form="rect"
-        intensity={0.4}
-        color="#4a5878"
-        position={[60, 6, 0]}
-        rotation-y={-Math.PI / 2}
-        scale={[160, 12, 1]}
-      />
+      <Lightformer form="circle" intensity={8} color="#ffd2a1" position={SUN.clone().multiplyScalar(60)} scale={[10, 10, 1]} onUpdate={(self) => self.lookAt(0, 0, 0)} />
+      <Lightformer form="rect" intensity={0.5} color="#c99f86" position={[60, 6, -40]} rotation-y={-Math.PI / 2} scale={[160, 12, 1]} />
     </Environment>
   );
 }
 
-/** Daylight reflections: a bright blue-grey sky dome with a white sun high in the west. */
-function DayEnvironment() {
+/** Night reflections: dark sky with a warm city glow along the horizon. */
+function NightEnvironment() {
   return (
     <Environment frames={1} resolution={128}>
-      <color attach="background" args={['#9fb4cc']} />
-      <Lightformer
-        form="rect"
-        intensity={1.6}
-        color="#ffffff"
-        position={[0, 50, 0]}
-        rotation-x={Math.PI / 2}
-        scale={[200, 200, 1]}
-      />
-      <Lightformer form="circle" intensity={6} color="#fff6e8" position={[-50, 40, 20]} scale={[14, 14, 1]} />
-      <Lightformer
-        form="rect"
-        intensity={0.6}
-        color="#c9d4df"
-        position={[60, 6, 0]}
-        rotation-y={-Math.PI / 2}
-        scale={[160, 12, 1]}
-      />
+      <color attach="background" args={['#070a12']} />
+      <Lightformer form="rect" intensity={0.25} color="#33415f" position={[0, 50, 0]} rotation-x={Math.PI / 2} scale={[200, 200, 1]} />
+      {[0, Math.PI / 2, Math.PI, -Math.PI / 2].map((a) => (
+        <Lightformer
+          key={a}
+          form="rect"
+          intensity={0.7}
+          color="#ff9f5a"
+          position={[Math.sin(a) * 60, 3, Math.cos(a) * 60]}
+          onUpdate={(self) => self.lookAt(0, 3, 0)}
+          scale={[160, 5, 1]}
+        />
+      ))}
     </Environment>
   );
 }

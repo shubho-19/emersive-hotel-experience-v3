@@ -8,7 +8,7 @@ import { AmbientClock } from './ambient';
 import { DaylightBlend } from './daylight';
 import { fadeScene } from '../lib/fade';
 import { Surroundings } from './Surroundings';
-import { Tower } from './Tower';
+import { Site, TowerBays } from './Exterior';
 import { FacadeWindows } from './FacadeWindows';
 import { VacantRooms } from './VacantRooms';
 import { CameraRig } from './CameraRig';
@@ -39,7 +39,7 @@ export default function SceneCanvas() {
         dpr={[1, maxPixelRatio()]}
         camera={{ fov: 35, near: 1, far: 3000, position: [150, 70, 215] }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
-        onCreated={({ gl }) => {
+        onCreated={({ gl, scene, get }) => {
           gl.domElement.addEventListener(
             'webglcontextlost',
             (event) => {
@@ -51,6 +51,7 @@ export default function SceneCanvas() {
           if (import.meta.env.DEV) {
             // Development-only measurement hook: draw calls and triangles of the last frame.
             (window as unknown as { __renderInfo: () => unknown }).__renderInfo = () => ({ ...gl.info.render });
+            Object.assign(window, { __scene: scene, __r3f: get });
           }
           dispatch({ type: 'setWebgl', status: 'ready' });
         }}
@@ -58,32 +59,36 @@ export default function SceneCanvas() {
         <AmbientClock active={state.motion && !reducedMotion} />
         <DaylightBlend day={state.daylight} instant={reducedMotion} />
         <Surroundings day={state.daylight} />
-        {scene === 'exterior' ? (
-          <>
-            <Tower />
-            <FacadeWindows />
-            <VacantRooms />
-            <CameraRig />
-          </>
-        ) : (
-          state.selectedRoomId && (
-            <Suspense fallback={<CutToBlack />}>
-              <RoomScene id={state.selectedRoomId} />
-            </Suspense>
-          )
-        )}
+        {/* The Blender-built exterior: held on black, with progress, until its model and lightmaps arrive. */}
+        <Suspense fallback={<CutToBlack />}>
+          <Site />
+          {scene === 'exterior' ? (
+            <>
+              <TowerBays />
+              <FacadeWindows />
+              <VacantRooms />
+              <CameraRig />
+            </>
+          ) : (
+            state.selectedRoomId && (
+              <Suspense fallback={<CutToBlack />}>
+                <RoomScene id={state.selectedRoomId} />
+              </Suspense>
+            )
+          )}
+        </Suspense>
       </Canvas>
       <SceneFade roomId={state.selectedRoomId} />
     </>
   );
 }
 
-/** Black cut between the façade and the room, with real loading progress for the room's furniture. */
+/** Black cut while the exterior or a room loads, with real loading progress. */
 function SceneFade({ roomId }: { roomId: string | null }) {
   const { active, progress } = useProgress();
   return (
     <div id="scene-fade" className="scene-fade" aria-hidden="true">
-      <p>Preparing room {roomId}…</p>
+      <p>{roomId ? `Preparing room ${roomId}…` : 'Loading the hotel…'}</p>
       {active ? <progress max={100} value={progress} /> : <progress />}
     </div>
   );

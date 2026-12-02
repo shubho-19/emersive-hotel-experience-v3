@@ -2,10 +2,10 @@ import { useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 
 /**
- * Time of day as one number: 0 is dusk, 1 is full daylight. Scene parts read it each frame and blend
+ * Time of day as one number: 0 is night, 1 is golden hour. Scene parts read it each frame and blend
  * their colours and intensities, so a single toggle crossfades the whole scene.
  */
-export const daylight = { value: 0 };
+export const daylight = { value: 1 }; // the experience opens at golden hour
 
 const BLEND_SECONDS = 1.4;
 

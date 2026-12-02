@@ -19,7 +19,7 @@ export interface AppState {
   viewMode: ViewMode;
   /** Background motion (clouds, traffic). Visitors can pause it; reduced motion keeps it off regardless. */
   motion: boolean;
-  /** Time of day for the 3D scene: dusk (false) or daylight (true). */
+  /** Time of day for the 3D scene: night (false) or golden hour (true). */
   daylight: boolean;
   announcement: string;
 }
@@ -96,7 +96,7 @@ export function reducer(state: AppState, action: Action): AppState {
         announcement: action.mode === 'static' ? 'Simplified view on.' : '3D view on.',
       };
     case 'setDaylight':
-      return { ...state, daylight: action.on, announcement: action.on ? 'Daytime.' : 'Evening.' };
+      return { ...state, daylight: action.on, announcement: action.on ? 'Golden hour.' : 'Night.' };
     case 'setMotion':
       return { ...state, motion: action.on, announcement: action.on ? 'Background motion on.' : 'Background motion paused.' };
   }
@@ -126,7 +126,7 @@ export function AppProvider({ initialWebgl, children }: { initialWebgl: WebglSta
     webgl: initialWebgl,
     viewMode: '3d',
     motion: true,
-    daylight: false,
+    daylight: true,
     announcement: '',
   });
   const cameraApi = useRef<CameraApi | null>(null);

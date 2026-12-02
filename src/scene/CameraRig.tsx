@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { CameraControls, CameraControlsImpl } from '@react-three/drei';
-import { BALCONY_DEPTH, FLOOR_HEIGHT, roomSlot, TOWER_HEIGHT } from '../data/building';
+import { BALCONY_DEPTH, floorBase, roomSlot, TOWER_HEIGHT } from '../data/building';
 import { getRoom, roomIndexOf, type RoomId } from '../data/rooms';
 import { useApp } from '../state/appState';
 import { useReducedMotion } from '../lib/useReducedMotion';
@@ -8,8 +8,8 @@ import { beat, fadeScene } from '../lib/fade';
 
 const { ACTION } = CameraControlsImpl;
 
-/** Opening overview: three-quarter view of the front and east façades. */
-const HOME = { position: [150, 70, 215], target: [0, TOWER_HEIGHT * 0.48, 0] } as const;
+/** Opening overview: from over the river, the sunlit river façade and west end at golden hour. */
+const HOME = { position: [-165, 38, 255], target: [8, TOWER_HEIGHT * 0.42, 0] } as const;
 const MIN_ORBIT_DISTANCE = 20;
 
 /** Window centre, outward normal and façade-right vector for a room. */
@@ -17,7 +17,7 @@ function facade(id: RoomId) {
   const room = getRoom(id);
   const { position, normal } = roomSlot(room.floor, roomIndexOf(id));
   const [nx, , nz] = normal;
-  return { p: position, eye: (room.floor - 1) * FLOOR_HEIGHT + 1.6, nx, nz, rx: -nz, rz: nx };
+  return { p: position, eye: floorBase(room.floor) + 1.6, nx, nz, rx: -nz, rz: nx };
 }
 
 /**
@@ -57,7 +57,7 @@ export function CameraRig() {
     void controls.setLookAt(...HOME.position, ...HOME.target, false);
     controls.saveState();
     if (selectedRef.current) void focusSelected(false);
-    void fadeScene(0, 0); // returning from a room
+    void fadeScene(0, smooth ? 450 : 0); // first load, or returning from a room
   }, []);
 
   useEffect(() => {
@@ -126,7 +126,7 @@ export function CameraRig() {
       ref={controlsRef}
       makeDefault
       minDistance={MIN_ORBIT_DISTANCE}
-      maxDistance={420}
+      maxDistance={650}
       minPolarAngle={0.15}
       maxPolarAngle={Math.PI / 2 - 0.04}
       smoothTime={0.6}

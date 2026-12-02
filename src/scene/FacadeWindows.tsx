@@ -1,62 +1,81 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, type InstancedMesh, type MeshBasicMaterial } from 'three';
-import { FLOORS, FLOOR_HEIGHT, GLAZING, ROOMS_PER_FLOOR, roomSlot } from '../data/building';
+import { Color, ShaderMaterial, type InstancedMesh } from 'three';
+import { BAYS, GLAZING, type Bay } from '../data/building';
 import { ROOMS } from '../data/rooms';
 import { writeInstances, type InstanceTransform } from './instancing';
 import { eased } from './daylight';
 
-export const WINDOW_OFFSET = 0.04;
-
-/** Glazing centre height above the floor slab. */
+/** Glazing sits just outside the bronze frame line, 5 cm above the floor. */
+export const WINDOW_OFFSET = 0.05;
 export const GLAZING_CENTRE_Y = 0.05 + GLAZING.height / 2;
 
 const vacant = new Set<string>(ROOMS.map((r) => r.id));
+const roomId = (bay: Bay) => bay.room && `${bay.room.floor}${String(bay.room.index).padStart(2, '0')}`;
 
-/** Deterministic 0..1 value per room so the façade looks lived-in but never changes between loads. */
-function hash(floor: number, index: number): number {
-  const x = Math.sin(floor * 127.1 + index * 311.7) * 43758.5453;
+/** Deterministic 0..1 value per bay so the façade looks lived-in but never changes between loads. */
+function hash(i: number): number {
+  const x = Math.sin(i * 127.1 + 311.7) * 43758.5453;
   return x - Math.floor(x);
 }
 
-const reflective: InstanceTransform[] = [];
+function transformOf(bay: Bay, out = 0): InstanceTransform {
+  const [x, y, z] = bay.position;
+  const s = Math.sin(bay.rotationY);
+  const c = Math.cos(bay.rotationY);
+  const d = WINDOW_OFFSET + out;
+  return { position: [x + s * d, y + GLAZING_CENTRE_Y, z + c * d], rotationY: bay.rotationY };
+}
+
+const glass: InstanceTransform[] = [];
 const tints: Color[] = [];
 const lit: InstanceTransform[] = [];
-const litColors: Color[] = [];
-const glassA = new Color('#5c6f86');
-const glassB = new Color('#8796a8');
-const warm = new Color('#8a6a45');
+const litTones: Color[] = [];
+const tintA = new Color('#78828c');
+const tintB = new Color('#949ca4');
+const warm = new Color('#ffcf98');
 
-for (let floor = 1; floor <= FLOORS; floor++) {
-  for (let index = 1; index <= ROOMS_PER_FLOOR; index++) {
-    if (vacant.has(`${floor}${String(index).padStart(2, '0')}`)) continue;
-    const { position, normal, rotationY } = roomSlot(floor, index);
-    const transform: InstanceTransform = {
-      position: [
-        position[0] + normal[0] * WINDOW_OFFSET,
-        (floor - 1) * FLOOR_HEIGHT + GLAZING_CENTRE_Y,
-        position[2] + normal[2] * WINDOW_OFFSET,
-      ],
-      rotationY,
-    };
-    const h = hash(floor, index);
-    // Occupied rooms: most reflect the dusk sky, some have their lights on.
-    if (h < 0.14) {
-      lit.push(transform);
-      litColors.push(warm.clone().multiplyScalar(0.7 + h * 2));
-    } else {
-      reflective.push(transform);
-      tints.push(glassA.clone().lerp(glassB, h));
-    }
+BAYS.forEach((bay, i) => {
+  const id = roomId(bay);
+  if (id && vacant.has(id)) return; // vacant rooms are drawn by VacantRooms
+  const h = hash(i);
+  glass.push(transformOf(bay));
+  tints.push(tintA.clone().lerp(tintB, h));
+  // About a third of rooms have lights on after dark.
+  if (h < 0.34) {
+    lit.push(transformOf(bay, 0.01));
+    litTones.push(warm.clone().multiplyScalar(0.45 + h * 1.6));
   }
-}
+});
 
-function fill(mesh: InstancedMesh | null, transforms: InstanceTransform[], colors: Color[]) {
-  if (!mesh) return;
-  writeInstances(mesh, transforms);
-  colors.forEach((c, i) => mesh.setColorAt(i, c));
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-}
+/**
+ * Night glow behind sheer curtains: brighter low down, soft vertical pleats, faded at the edges.
+ * Opacity follows the time of day, so the panes vanish into the glass at golden hour.
+ */
+const litMaterial = new ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  uniforms: { uNight: { value: 0 } },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    varying vec3 vTone;
+    void main() {
+      vUv = uv;
+      vTone = instanceColor;
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    uniform float uNight;
+    varying vec2 vUv;
+    varying vec3 vTone;
+    void main() {
+      float pleats = 0.85 + 0.15 * sin(vUv.x * 90.0);
+      float fall = mix(1.0, 0.65, vUv.y);
+      float edge = smoothstep(0.0, 0.06, vUv.x) * smoothstep(1.0, 0.94, vUv.x);
+      gl_FragColor = vec4(vTone * pleats * fall, uNight * edge);
+      #include <colorspace_fragment>
+    }`,
+});
 
 /** All occupied windows in two draw calls. They are not interactive. */
 export function FacadeWindows() {
@@ -64,24 +83,37 @@ export function FacadeWindows() {
   const litRef = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
-    fill(glassRef.current, reflective, tints);
-    fill(litRef.current, lit, litColors);
+    const g = glassRef.current;
+    const l = litRef.current;
+    if (g) {
+      writeInstances(g, glass);
+      tints.forEach((c, i) => g.setColorAt(i, c));
+      if (g.instanceColor) g.instanceColor.needsUpdate = true;
+    }
+    if (l) {
+      writeInstances(l, lit);
+      litTones.forEach((c, i) => l.setColorAt(i, c));
+      if (l.instanceColor) l.instanceColor.needsUpdate = true;
+    }
   }, []);
 
-  // Room lights barely show in daylight: dim the lit panes toward dark glass.
   useFrame(() => {
-    (litRef.current?.material as MeshBasicMaterial | undefined)?.color.setScalar(1 - 0.6 * eased());
+    litMaterial.uniforms.uNight!.value = 1 - eased();
   });
 
   return (
     <>
-      <instancedMesh ref={glassRef} args={[undefined, undefined, reflective.length]} raycast={() => null}>
+      <instancedMesh ref={glassRef} args={[undefined, undefined, glass.length]} raycast={() => null}>
         <planeGeometry args={[GLAZING.width, GLAZING.height]} />
-        <meshStandardMaterial roughness={0.08} metalness={0.7} envMapIntensity={1.4} />
+        <meshStandardMaterial roughness={0.07} metalness={1} envMapIntensity={0.9} />
       </instancedMesh>
-      <instancedMesh ref={litRef} args={[undefined, undefined, lit.length]} raycast={() => null}>
-        <planeGeometry args={[GLAZING.width, GLAZING.height]} />
-        <meshBasicMaterial />
+      <instancedMesh
+        ref={litRef}
+        args={[undefined, litMaterial, lit.length]}
+        raycast={() => null}
+        renderOrder={2}
+      >
+        <planeGeometry args={[GLAZING.width - 0.1, GLAZING.height - 0.1]} />
       </instancedMesh>
     </>
   );

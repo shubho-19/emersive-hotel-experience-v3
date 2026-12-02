@@ -161,15 +161,15 @@ export function ViewControls() {
   );
 }
 
-/** Slide toggle between dusk and daylight. A real switch: Space or Enter toggles it, and its state is announced. */
+/** Slide toggle between night and golden hour. A real switch: Space or Enter toggles it, and its state is announced. */
 function DaylightSwitch({ on, onChange }: { on: boolean; onChange: (on: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={on}
-      aria-label="Daytime"
-      data-tip="Daytime"
+      aria-label="Golden hour"
+      data-tip="Golden hour"
       className="day-switch map-button"
       onClick={() => onChange(!on)}
     >

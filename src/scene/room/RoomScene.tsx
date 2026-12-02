@@ -1,7 +1,7 @@
 import { useEffect, useMemo, type ReactNode } from 'react';
 import { RoundedBox } from '@react-three/drei';
 import { DoubleSide, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, type Material } from 'three';
-import { BALCONY_DEPTH, BAY_WIDTH, GLAZING, RAILING_HEIGHT, SLAB_THICKNESS, roomFrame } from '../../data/building';
+import { BALCONY_DEPTH, BAY_WIDTH, FIN_WIDTH, GLAZING, RAILING_HEIGHT, SLAB_THICKNESS, roomFrame } from '../../data/building';
 import { getRoom, roomIndexOf, type RoomId, type VacantRoom } from '../../data/rooms';
 import { ROOM } from './layout';
 import { RoomCameraRig } from './RoomCameraRig';
@@ -212,7 +212,7 @@ function Curtains({ m }: { m: Materials }) {
 
 /** Floor-to-ceiling glazing with a central sliding door, then the balcony outside it. */
 function GlazingAndBalcony({ m }: { m: Materials }) {
-  const sideSpan = BAY_WIDTH * 3; // the balcony band continues past the blade walls
+  const sideSpan = BAY_WIDTH; // this bay's recessed balcony, between the limestone fins
   return (
     <>
       <mesh position={[0, H / 2, 0]} material={m.glass} renderOrder={2}>
@@ -236,7 +236,7 @@ function GlazingAndBalcony({ m }: { m: Materials }) {
         m={m.stone}
       />
       {[-BAY_WIDTH / 2, BAY_WIDTH / 2].map((x) => (
-        <Box key={x} size={[0.25, H, BALCONY_DEPTH]} at={[x, H / 2, BALCONY_DEPTH / 2]} m={m.stone} />
+        <Box key={x} size={[FIN_WIDTH, H, BALCONY_DEPTH]} at={[x, H / 2, BALCONY_DEPTH / 2]} m={m.stone} />
       ))}
       <mesh position={[0, RAILING_HEIGHT / 2, BALCONY_DEPTH - 0.05]} material={m.glass} renderOrder={2}>
         <planeGeometry args={[sideSpan, RAILING_HEIGHT]} />

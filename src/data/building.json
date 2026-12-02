@@ -1,0 +1,26 @@
+{
+  "$comment": "Single source of building and site dimensions, read by src/data/building.ts and blender/build_exterior.py. Metres; Y up; origin at the tower centre at ground level; +Z faces the river.",
+  "floors": 35,
+  "floorHeight": 3.4,
+  "podiumHeight": 7.0,
+  "slabThickness": 0.3,
+  "bayWidth": 6.0,
+  "baysPerFacade": 6,
+  "glazingHalfDepth": 10.3,
+  "balconyDepth": 2.4,
+  "frameDepth": 0.15,
+  "finWidth": 0.5,
+  "railingHeight": 1.1,
+  "crownHeight": 9.0,
+  "endWall": 0.6,
+  "wings": [
+    { "name": "wingA", "x0": 18.6, "bays": 5, "floors": 14, "riverFace": 8.0, "cityFace": -12.85 },
+    { "name": "wingB", "x0": 48.6, "bays": 4, "floors": 8, "riverFace": 2.0, "cityFace": -12.85 }
+  ],
+  "podium": { "x0": -46, "x1": 80, "z0": -32, "z1": 22 },
+  "site": { "x0": -110, "x1": 112, "z0": -62, "z1": 78, "raise": 0.15 },
+  "pool": { "x0": -34, "x1": 14, "z0": 34, "z1": 50 },
+  "river": { "bank": 78, "farBank": 430, "level": -1.2 },
+  "canal": { "x0": -128, "x1": -110 },
+  "avenue": { "z": -70, "halfWidth": 7 }
+}
