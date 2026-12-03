@@ -7,8 +7,9 @@ import lightmaps from '../../data/room-lightmaps.json';
 import { lowDetail } from '../../lib/webgl';
 import { bakedMaterial, prepareLightmap, type LightmapPair } from '../baked';
 import { meshesOf } from '../Exterior';
-import { reflectionUsers } from '../reflections';
+import { ReflectionProbe, reflectionUsers } from '../reflections';
 import { RoomCameraRig } from './RoomCameraRig';
+import { toWorld } from './layout';
 
 /**
  * The room interior, built and lit in Blender (blender/build_room.py) from the reference floor plan:
@@ -100,6 +101,8 @@ export default function RoomScene({ id }: { id: RoomId }) {
         ))}
       </group>
       <RoomCameraRig id={id} floor={room.floor} />
+      {/* Mounted with the room, so it captures the loaded room; at the bathroom opening it sees both spaces. */}
+      <ReflectionProbe at={toWorld(id, room.floor, [-0.6, 1.5, -5.4])} />
     </>
   );
 }

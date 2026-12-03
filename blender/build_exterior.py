@@ -22,7 +22,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from common import *  # noqa: E402,F403  (spec, Builder, materials, baking)
-from city import ZONE, build_city, build_far_city, make_city_materials, render_backdrop  # noqa: E402
+from city import ZONE, build_city, build_far_city, car, make_city_materials, render_backdrop  # noqa: E402
 from vegetation import build_trees, plant  # noqa: E402
 
 BACKDROP_RENDER = "--no-backdrop" not in argv
@@ -233,6 +233,33 @@ def build_site(col):
         SITE_TREES.append(("tree_rain", pod["x1"] + 10 + (k % 2) * 12, RAISE, -10 - k * 9, k * 0.7, 0.85))
     for k in range(7):
         SITE_TREES.append(("tree_slim", -36 + k * 15, RAISE, sz0 + 6.5, k * 0.9, 0.9))
+
+    # Arrival court on the city side: a fountain on the drive, palms along it, a hedge to the avenue, cars at the door.
+    fx, fz = 3.0, (sz0 + pod["z0"] - 12) / 2
+    b.cylinder(fx, RAISE, fz, 5.2, 0.55, "stone", segments=40)
+    b.cylinder(fx, RAISE + 0.55, fz, 4.8, 0.02, "pool_tile", segments=40)
+    b.cylinder(fx, RAISE + 0.55, fz, 0.6, 0.9, "stone", r1=0.4, segments=16)
+    b.cylinder(fx, RAISE + 1.45, fz, 1.3, 0.12, "stone", segments=24)
+    for z in range(int(sz0) + 3, int(pod["z0"]) - 13, 6):
+        SITE_TREES.append(("palm", -33.0, RAISE, float(z), z * 0.7, 0.85))
+        SITE_TREES.append(("palm", 39.0, RAISE, float(z), z * 1.3, 0.85))
+    for x0, x1 in ((sx0 + 2, -32), (38, sx1 - 2)):
+        b.box(x0, x1, RAISE, RAISE + 1.2, sz0 + 0.8, sz0 + 2.0, "hedge", bevel=0.15)
+    for k, x in enumerate((-6.0, 9.0)):
+        car(b, x, pod["z0"] - 6.5, 0.0, 300 + k, y=RAISE)
+
+    # Podium roof garden around the tower: lawn panels framed by hedges, with small trees.
+    roof = PODIUM + 0.15
+    for x0, x1, z0, z1 in ((pod["x0"] + 3, -HALF_X - END - 3, pod["z0"] + 3, pod["z1"] - 4),
+                           (-HALF_X + 2, HALF_X - 2, OUT + 2, pod["z1"] - 4),
+                           (-HALF_X + 2, HALF_X - 2, pod["z0"] + 3, -OUT - 2)):
+        if x1 - x0 < 4 or z1 - z0 < 3:
+            continue
+        b.plane(x0, x1, roof + 0.02, z0, z1, "grass")
+        b.box(x0 - 0.6, x1 + 0.6, roof, roof + 0.7, z0 - 0.6, z0, "hedge", bevel=0.12)
+        b.box(x0 - 0.6, x1 + 0.6, roof, roof + 0.7, z1, z1 + 0.6, "hedge", bevel=0.12)
+        for x in range(int(x0) + 3, int(x1) - 1, 8):
+            SITE_TREES.append(("tree_slim", float(x), roof, (z0 + z1) / 2, x * 0.4, 0.7))
 
     obj = b.build(col)
 

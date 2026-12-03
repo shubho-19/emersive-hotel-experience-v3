@@ -87,7 +87,7 @@ const patternFragment = /* glsl */ `
       float win = smoothstep(0.2, 0.2 + w.x, f.x) * smoothstep(0.8, 0.8 - w.x, f.x) * smoothstep(0.25, 0.25 + w.y, f.y) * smoothstep(0.86, 0.86 - w.y, f.y);
       win *= 1.0 - smoothstep(0.25, 0.6, max(w.x, w.y)); // too small to draw: read as plain wall
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), win * 0.92);
-      bakedGloss = win * 0.55;
+      bakedGloss = win * 0.35;
       float r = bHash(floor(q) + floor(vBakedPos.xz * 0.02) * 17.0);
       bakedEmit = win * step(0.8, r) * mix(vec3(1.0, 0.66, 0.36), vec3(0.85, 0.9, 1.0), step(0.96, r)) * (0.08 + 1.2 * (r - 0.8));
     } else {
@@ -97,7 +97,7 @@ const patternFragment = /* glsl */ `
       float spandrel = 1.0 - step(0.16, fract(q.y));
       float tint = 0.85 + 0.3 * bHash(floor(vec2(q.x / 4.0, q.y)));
       diffuseColor.rgb *= tint * (1.0 - 0.5 * frame) * (1.0 - 0.35 * spandrel);
-      bakedGloss = (1.0 - frame) * (1.0 - spandrel) * 0.85;
+      bakedGloss = (1.0 - frame) * (1.0 - spandrel) * 0.5;
       float r = bHash(floor(vec2(q.x / 3.0, q.y)) + floor(vBakedPos.xz * 0.02) * 13.0);
       bakedEmit = (1.0 - frame) * (1.0 - spandrel) * step(0.78, r) * mix(vec3(1.0, 0.7, 0.42), vec3(0.8, 0.88, 1.0), step(0.92, r)) * (0.07 + 1.0 * (r - 0.78));
     }
@@ -170,10 +170,12 @@ export function bakedMaterial(
         `#include <color_fragment>\nbakedGloss = uGloss;\nbakedEmit = vec3(0.0);\n${patternFragment}`,
       )
       .replace('#include <specularmap_fragment>', '#include <specularmap_fragment>\nspecularStrength = bakedGloss;')
+      // Reflect per pixel: interpolated per vertex, a big flat façade smears its reflection across the whole face.
+      .replace('vec3 reflectVec = vReflect;', 'vec3 reflectVec = reflect( normalize( vBakedPos - cameraPosition ), normalize( vBakedNormal ) );')
       .replace(
         'vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );',
         `vec3 lmGolden = texture2D( lightMap, vLightMapUv ).rgb * uScales.x;
-        lmGolden = mix(vec3(dot(lmGolden, vec3(0.2126, 0.7152, 0.0722))), lmGolden, 0.6); // golden light saturates pale stone toward salmon
+        lmGolden = mix(vec3(dot(lmGolden, vec3(0.2126, 0.7152, 0.0722))), lmGolden, 0.45); // golden light saturates pale stone toward salmon
         vec3 lmNight = texture2D( uLightMapNight, vLightMapUv ).rgb * uScales.y;
         vec4 lightMapTexel = vec4( mix( lmGolden, lmNight, uNight ) * uExposure, 1.0 );`,
       )

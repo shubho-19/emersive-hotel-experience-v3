@@ -149,6 +149,7 @@ class Builder:
         """An upward-facing quad: ground surfaces need no hidden sides or bottoms in the lightmap."""
         vs = [self.bm.verts.new(B(x, y, z)) for x, z in ((x0, z0), (x1, z0), (x1, z1), (x0, z1))]
         f = self.bm.faces.new(vs)
+        f.normal_update()  # a new face's normal isn't computed yet; without this the check below never flips it
         if f.normal.z < 0:
             f.normal_flip()
         self._finish(vs, mat)

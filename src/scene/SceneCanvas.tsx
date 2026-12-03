@@ -10,8 +10,6 @@ import { fadeScene } from '../lib/fade';
 import { Surroundings } from './Surroundings';
 import { City, Site, TowerBays, Trees } from './Exterior';
 import { RIVER_PROBE, ReflectionProbe } from './reflections';
-import { toWorld } from './room/layout';
-import { getRoom } from '../data/rooms';
 import { FacadeWindows } from './FacadeWindows';
 import { VacantRooms } from './VacantRooms';
 import { CameraRig } from './CameraRig';
@@ -33,8 +31,6 @@ export default function SceneCanvas() {
   const scene = sceneFor(state.stage);
   const reducedMotion = useReducedMotion();
   const roomId = scene === 'room' ? state.selectedRoomId : null;
-  // Reflections come from over the river outside, and from the middle of the room inside.
-  const probeAt = roomId ? toWorld(roomId, getRoom(roomId).floor, [0, 1.5, -3.2]) : RIVER_PROBE;
 
   return (
     <>
@@ -70,7 +66,6 @@ export default function SceneCanvas() {
           <Site />
           <City />
           <Trees />
-          <ReflectionProbe at={probeAt} />
           {/* The façade stays in both scenes: from inside, it is the room's own balcony and its neighbours. */}
           <TowerBays />
           <FacadeWindows />
@@ -78,6 +73,8 @@ export default function SceneCanvas() {
             <>
               <VacantRooms />
               <CameraRig />
+              {/* Outside, reflections come from over the river; the room captures its own once it has loaded. */}
+              <ReflectionProbe at={RIVER_PROBE} />
             </>
           ) : (
             roomId && (
