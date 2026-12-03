@@ -422,9 +422,103 @@ p {
   background: transparent;
 }
 
-.room-views {
+/* Floor-plan navigator: a quiet line drawing with the stops as small pills on their zones. */
+.floor-plan {
   display: grid;
   gap: var(--space-3);
+}
+
+.floor-plan-frame {
+  position: relative;
+  aspect-ratio: 11.9 / 5.7;
+}
+
+.floor-plan-drawing {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.fp-room {
+  fill: var(--color-surface-raised);
+  stroke: var(--color-text-muted);
+  stroke-width: 0.09;
+}
+
+.fp-balcony {
+  fill: rgb(201 164 106 / 0.06);
+  stroke: var(--color-border);
+  stroke-width: 0.05;
+  stroke-dasharray: 0.15 0.1;
+}
+
+.fp-wall {
+  stroke: var(--color-text-muted);
+  stroke-width: 0.07;
+}
+
+.fp-glass {
+  stroke: var(--color-accent);
+  stroke-width: 0.06;
+}
+
+.fp-fixture,
+.fp-furniture,
+.fp-detail,
+.fp-planter {
+  stroke: var(--color-border);
+  stroke-width: 0.035;
+}
+
+.fp-furniture {
+  fill: rgb(236 232 225 / 0.05);
+}
+
+.fp-planter {
+  fill: rgb(120 150 90 / 0.25);
+}
+
+/* Where the camera stands: a brass dot with a soft cone toward where it looks. */
+.floor-plan-here {
+  position: absolute;
+  width: 0.625rem;
+  height: 0.625rem;
+  margin: -0.3125rem 0 0 -0.3125rem;
+  border-radius: 50%;
+  background: var(--color-accent-strong);
+  box-shadow: 0 0 0 3px rgb(226 196 143 / 0.25);
+  pointer-events: none;
+  transition:
+    left 400ms var(--ease-out),
+    top 400ms var(--ease-out);
+}
+
+.floor-plan-here::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 2.25rem;
+  height: 2.25rem;
+  translate: 0 -50%;
+  transform-origin: 0 50%;
+  rotate: var(--facing);
+  background: conic-gradient(from 60deg at 0 50%, transparent 0deg, rgb(226 196 143 / 0.35) 30deg, transparent 60deg);
+  transition: rotate 400ms var(--ease-out);
+}
+
+.panel .floor-plan-stop {
+  position: absolute;
+  translate: -50% -50%;
+  min-height: 1.75rem;
+  padding: 0 var(--space-2);
+  border-radius: 999px;
+  background: var(--control-surface);
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 #panel-heading:focus {

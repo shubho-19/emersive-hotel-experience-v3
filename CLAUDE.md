@@ -109,7 +109,17 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
   - Poly Haven CC0 textures, recorded in `ASSETS.md`; lighting baked for golden hour and night
   - all three vacant rooms share this interior for now (the lighting is baked for the river façade)
   - the façade stays mounted inside, so the balcony and the neighbouring bays are the real exterior
-- **Still to come (Stage 3):** the walk-in along the floor-plan path and an HTML floor-plan navigator (entry, bathroom, bedroom, lounge, balcony).
+
+**Recorded decision (Stage 3: walk-in and floor-plan navigation, approved 2026-12-03):**
+- **The walk-in** follows the reference floor plan's camera path (`WALK` in `src/scene/room/layout.ts`): through the door, past the bathroom to the bedroom reveal, across the lounge, and out to the balcony.
+  - It glides on one smooth curve, interpolating the look direction for the head turn.
+  - It takes 6.5 s of wall-clock time, so slow devices drop frames rather than slow down.
+  - It uses camera-controls only (no GSAP), and stays skippable; a skip or reduced motion lands in the bedroom.
+- **Room views** are the floor-plan stops: `entry`, `bathroom`, `bedroom`, `lounge` and `balcony`.
+  - Moves to or from the entry pass the mouth of the passage, so the camera never cuts through the bathroom wall.
+- **The navigator** (`src/ui/FloorPlan.tsx`) replaces the Room/Window/Balcony buttons.
+  - It's an HTML/SVG plan with one real button per stop and a dot that marks the camera position and its facing.
+  - The dot glides between stops with a CSS transition, which reduced motion turns off.
 
 ### Experience, motion, performance, and access
 

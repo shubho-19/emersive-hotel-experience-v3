@@ -46,13 +46,17 @@ test('select, walk into a room, explore, and return', async ({ page }) => {
   await page.getByRole('button', { name: 'Enter room 2106' }).click();
   await expect(page.getByRole('button', { name: 'Skip to the room' })).toBeFocused();
 
-  // The walk-in is time-boxed to a few seconds.
+  // The approach and the walk along the floor-plan path take about ten seconds and end on the balcony.
   const heading = page.getByRole('heading', { level: 1, name: 'Room 2106', exact: true });
-  await expect(heading).toBeVisible({ timeout: 8_000 });
+  await expect(heading).toBeVisible({ timeout: 16_000 });
   await expect(heading).toBeFocused();
-
-  await page.getByRole('button', { name: 'Balcony' }).click();
   await expect(page.getByRole('button', { name: 'Balcony' })).toHaveAttribute('aria-pressed', 'true');
+
+  // The floor plan moves between its stops.
+  await page.getByRole('button', { name: 'Bathroom' }).click();
+  await expect(page.getByRole('button', { name: 'Bathroom' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('status')).toHaveText('Bathroom.');
+  await page.getByRole('button', { name: 'Balcony' }).click();
   await expect(page.getByRole('status')).toHaveText('Balcony view.');
 
   // With background motion paused, nothing renders once the camera has settled
@@ -143,7 +147,7 @@ test('golden hour and night switch blends the scene and is announced', async ({ 
   await toggle.press('Space');
   await expect(toggle).toHaveAttribute('aria-checked', 'false');
   await expect(page.getByRole('status')).toHaveText('Night.');
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(2_500); // software WebGL in CI draws the desktop scene at only a few frames a second
   expect(await frame(page)).toBeGreaterThan(before + 3); // the crossfade animates rather than cutting
 
   await page.getByRole('button', { name: 'Use the simplified view' }).click();

@@ -122,7 +122,7 @@ class Builder:
             self.mats.append(mat)
         return self.mats.index(mat)
 
-    def _finish(self, verts, mat, bevel=0.0, drop_bottom=False):
+    def _finish(self, verts, mat, bevel=0.0, drop_bottom=False, segments=1):
         faces = {f for v in verts for f in v.link_faces}
         for f in faces:
             f.material_index = self._slot(mat)
@@ -133,16 +133,17 @@ class Builder:
         if bevel > 0:
             edges = list({e for v in verts if v.is_valid for e in v.link_edges})
             bmesh.ops.bevel(
-                self.bm, geom=edges, offset=bevel, segments=1, profile=0.5, affect="EDGES", clamp_overlap=True
+                self.bm, geom=edges, offset=bevel, segments=segments, profile=0.5, affect="EDGES", clamp_overlap=True
             )
 
-    def box(self, x0, x1, y0, y1, z0, z1, mat, xf=None, bevel=0.0, drop_bottom=False):
+    def box(self, x0, x1, y0, y1, z0, z1, mat, xf=None, bevel=0.0, drop_bottom=False, soft=False):
+        """soft: rounded edges (three bevel segments) for upholstery and bedding; otherwise a single chamfer."""
         size = (abs(x1 - x0), abs(z1 - z0), abs(y1 - y0), 1)
         m = Matrix.Translation(B((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)) @ Matrix.Diagonal(size)
         if xf is not None:
             m = xf @ m
         verts = bmesh.ops.create_cube(self.bm, size=1.0, matrix=m)["verts"]
-        self._finish(verts, mat, bevel, drop_bottom)
+        self._finish(verts, mat, bevel, drop_bottom, 3 if soft else 1)
 
     def plane(self, x0, x1, y, z0, z1, mat):
         """An upward-facing quad: ground surfaces need no hidden sides or bottoms in the lightmap."""

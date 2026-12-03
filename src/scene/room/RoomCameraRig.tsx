@@ -1,16 +1,23 @@
-import { useEffect, useRef } from 'react';
-import { useThree } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import { useFrame, useThree } from '@react-three/fiber';
 import { CameraControls, CameraControlsImpl } from '@react-three/drei';
-import { PerspectiveCamera } from 'three';
+import { CatmullRomCurve3, PerspectiveCamera, Vector3 } from 'three';
 import type { RoomId } from '../../data/rooms';
 import { useApp, type RoomView } from '../../state/appState';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { beat, fadeScene } from '../../lib/fade';
-import { VIEWPOINTS, toWorld } from './layout';
+import { VIEWPOINTS, WALK, toWorld, type Point } from './layout';
 
 const { ACTION } = CameraControlsImpl;
 /** The camera orbits a target this close in front of it, which reads as turning your head. */
 const LOOK_DISTANCE = 0.05;
+/** The walk-in: long enough to read each beat of the floor-plan path, short enough not to keep anyone waiting. */
+const WALK_SECONDS = 6.5;
+/** Moves to or from the entry pass the mouth of the passage, so the camera never cuts through the bathroom wall. */
+const PASSAGE: Point = [1.65, 1.6, -5.3];
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+const eye = new Vector3();
+const look = new Vector3();
 
 /**
  * The room's only camera controller. It owns the camera from the moment the room scene mounts
@@ -23,16 +30,46 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
   const reducedMotion = useReducedMotion();
   const smooth = !reducedMotion;
 
-  const goTo = (view: RoomView | 'entry', transition: boolean) => {
+  const lookFrom = (position: Point, lookAt: Point, transition: boolean) => {
     const controls = ref.current;
     if (!controls) return Promise.resolve();
-    const point = VIEWPOINTS[view];
-    const [px, py, pz] = toWorld(id, floor, point.position);
-    const [tx, ty, tz] = toWorld(id, floor, point.lookAt);
+    const [px, py, pz] = toWorld(id, floor, position);
+    const [tx, ty, tz] = toWorld(id, floor, lookAt);
     const len = Math.hypot(tx - px, ty - py, tz - pz);
     const k = LOOK_DISTANCE / len;
     return controls.setLookAt(px, py, pz, px + (tx - px) * k, py + (ty - py) * k, pz + (tz - pz) * k, transition);
   };
+  const goTo = (view: RoomView, transition: boolean) => lookFrom(VIEWPOINTS[view].position, VIEWPOINTS[view].lookAt, transition);
+  const lastView = useRef<RoomView>(state.roomView);
+
+  // The walk-in path in world space: eye positions, and look directions interpolated so the head turns smoothly.
+  const walk = useMemo(() => {
+    const eyes = WALK.map((p) => new Vector3(...toWorld(id, floor, p.position)));
+    const dirs = WALK.map((p, i) => new Vector3(...toWorld(id, floor, p.lookAt)).sub(eyes[i]!).normalize());
+    return { eyes: new CatmullRomCurve3(eyes, false, 'centripetal'), dirs: new CatmullRomCurve3(dirs, false, 'centripetal') };
+  }, [id, floor]);
+  /** When the walk started (performance.now), or null when not walking. Wall-clock, so slow devices skip frames, not time. */
+  const walkStart = useRef<number | null>(null);
+  const invalidate = useThree((s) => s.invalidate);
+
+  useFrame(() => {
+    const controls = ref.current;
+    if (walkStart.current === null || !controls) return;
+    if (state.stage !== 'entry') {
+      walkStart.current = null; // skipped
+      return;
+    }
+    const progress = Math.min(1, (performance.now() - walkStart.current) / 1000 / WALK_SECONDS);
+    const t = easeInOut(progress);
+    walk.eyes.getPointAt(t, eye);
+    walk.dirs.getPointAt(t, look).normalize().multiplyScalar(LOOK_DISTANCE).add(eye);
+    void controls.setLookAt(eye.x, eye.y, eye.z, look.x, look.y, look.z, false);
+    if (progress < 1) invalidate();
+    else {
+      walkStart.current = null;
+      dispatch({ type: 'entryDone' });
+    }
+  });
 
   // Interior lens: wider and with a near plane that suits a room. Restored for the exterior on unmount.
   useEffect(() => {
@@ -47,37 +84,43 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     };
   }, [camera]);
 
-  // Arrival: walk in from the door, or cut straight to the room when motion is reduced or skipped.
+  // Arrival: walk in along the floor-plan path, or cut straight to the room when motion is reduced or skipped.
   useEffect(() => {
     const controls = ref.current;
     if (!controls) return;
-    let cancelled = false;
     if (state.stage === 'entry') {
       controls.enabled = false;
-      void goTo('entry', false);
+      void lookFrom(WALK[0]!.position, WALK[0]!.lookAt, false);
       void fadeScene(0, 500);
-      controls.smoothTime = 0.6;
-      // Hand control to the visitor while the last of the step-in settles.
-      void beat(goTo('overview', true), 1600).then(() => {
-        if (!cancelled) dispatch({ type: 'entryDone' });
-      });
+      walkStart.current = performance.now();
+      invalidate();
     } else {
       void goTo(state.roomView, false);
       void fadeScene(0, smooth ? 250 : 0);
     }
-    return () => {
-      cancelled = true;
-    };
     // Mount only: later changes are handled below.
   }, []);
 
-  // Free exploration once arrived; viewpoint changes move like a few calm steps.
+  // Free exploration once arrived; moving between stops reads as a few calm steps.
   useEffect(() => {
     const controls = ref.current;
     if (!controls || state.stage !== 'room') return;
     controls.enabled = true;
     controls.smoothTime = 0.55;
-    void goTo(state.roomView, smooth);
+    const from = lastView.current;
+    lastView.current = state.roomView;
+    let cancelled = false;
+    if (smooth && from !== state.roomView && (from === 'entry' || state.roomView === 'entry')) {
+      const to = VIEWPOINTS[state.roomView];
+      void beat(lookFrom(PASSAGE, to.lookAt, true), 650).then(() => {
+        if (!cancelled) void goTo(state.roomView, true);
+      });
+    } else {
+      void goTo(state.roomView, smooth);
+    }
+    return () => {
+      cancelled = true;
+    };
   }, [state.stage, state.roomView]);
 
   useEffect(() => {

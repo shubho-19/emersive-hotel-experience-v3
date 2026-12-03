@@ -9,7 +9,8 @@ export type ViewMode = '3d' | 'static';
  * entry: the room scene has loaded and the camera walks in.  room: free exploration.
  */
 export type Stage = 'exterior' | 'approach' | 'entry' | 'room';
-export type RoomView = 'overview' | 'window' | 'balcony';
+/** The stops on the room's floor plan, in walking order. */
+export type RoomView = 'entry' | 'bathroom' | 'bedroom' | 'lounge' | 'balcony';
 
 export interface AppState {
   stage: Stage;
@@ -39,15 +40,22 @@ export type Action =
 
 const VACANT_IDS = new Set<string>(ROOMS.map((r) => r.id));
 
-const VIEW_NAMES: Record<RoomView, string> = { overview: 'Room view', window: 'Window view', balcony: 'Balcony view' };
+const VIEW_NAMES: Record<RoomView, string> = {
+  entry: 'Entry',
+  bathroom: 'Bathroom',
+  bedroom: 'Bedroom',
+  lounge: 'Lounge',
+  balcony: 'Balcony view',
+};
 
-function arrived(state: AppState): AppState {
+/** Arrival: the walk-in ends on the balcony, as the floor-plan path does; a skip or cut lands in the bedroom. */
+function arrived(state: AppState, view: RoomView = 'bedroom'): AppState {
   const room = state.selectedRoomId ? getRoom(state.selectedRoomId) : null;
   return {
     ...state,
     stage: 'room',
-    roomView: 'overview',
-    announcement: room ? `Inside room ${room.id}, ${room.type}. Look around, or go to the window or balcony.` : '',
+    roomView: view,
+    announcement: room ? `Inside room ${room.id}, ${room.type}. ${VIEW_NAMES[view]}. Use the floor plan to move around.` : '',
   };
 }
 
@@ -60,6 +68,7 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'approachDone':
       return state.stage === 'approach' ? { ...state, stage: 'entry' } : state;
     case 'entryDone':
+      return state.stage === 'entry' ? arrived(state, 'balcony') : state;
     case 'skipWalkthrough':
       return state.stage === 'approach' || state.stage === 'entry' ? arrived(state) : state;
     case 'exitRoom':
@@ -122,7 +131,7 @@ export function AppProvider({ initialWebgl, children }: { initialWebgl: WebglSta
   const [state, dispatch] = useReducer(reducer, {
     stage: 'exterior',
     selectedRoomId: null,
-    roomView: 'overview',
+    roomView: 'bedroom',
     webgl: initialWebgl,
     viewMode: '3d',
     motion: true,

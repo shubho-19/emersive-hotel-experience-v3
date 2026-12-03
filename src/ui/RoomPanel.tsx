@@ -1,12 +1,7 @@
 import { getRoom } from '../data/rooms';
-import { useApp, type RoomView } from '../state/appState';
+import { useApp } from '../state/appState';
+import { FloorPlan } from './FloorPlan';
 import { RoomFacts } from './RoomDetails';
-
-const VIEWS: { id: RoomView; label: string }[] = [
-  { id: 'overview', label: 'Room' },
-  { id: 'window', label: 'Window' },
-  { id: 'balcony', label: 'Balcony' },
-];
 
 /** Panel while walking in: the only actions are to skip or go back. */
 export function WalkthroughPanel() {
@@ -41,24 +36,10 @@ export function RoomPanel() {
         Room {room.id}
       </h1>
       <p className="lede">
-        {room.type} on floor {room.floor}. Drag to look around, or choose a spot.
+        {room.type} on floor {room.floor}. Drag to look around, or choose a spot on the plan.
       </p>
 
-      <section aria-labelledby="views-heading" className="room-views">
-        <h2 id="views-heading">Go to</h2>
-        <div className="button-row">
-          {VIEWS.map((view) => (
-            <button
-              key={view.id}
-              type="button"
-              aria-pressed={state.roomView === view.id}
-              onClick={() => dispatch({ type: 'setRoomView', view: view.id })}
-            >
-              {view.label}
-            </button>
-          ))}
-        </div>
-      </section>
+      <FloorPlan />
 
       <section className="room-details" aria-label="Room details">
         <RoomFacts />

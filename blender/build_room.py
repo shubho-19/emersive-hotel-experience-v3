@@ -145,15 +145,15 @@ def bedroom(b):
     for k in range(34):
         z = -4.95 + k * 0.1
         b.box(-W, -W + 0.04, 0, 2.6, z, z + 0.07, "walnut")
-    b.box(-W + 0.04, -W + 0.16, 0.45, 1.5, -4.2, -2.2, "velvet_taupe", bevel=0.04)
+    b.box(-W + 0.04, -W + 0.16, 0.45, 1.5, -4.2, -2.2, "velvet_taupe", bevel=0.04, soft=True)
     # Bed: recessed walnut plinth, mattress, duvet falling over the sides, runner and pillows.
     b.box(-2.55, -0.45, 0.0, 0.25, -4.1, -2.3, "walnut")
-    b.box(-2.6, -0.4, 0.25, 0.55, -4.2, -2.2, "linen_ivory", bevel=0.06)
-    b.box(-2.0, -0.35, 0.5, 0.6, -4.25, -2.15, "linen_ivory", bevel=0.04)
-    b.box(-1.05, -0.65, 0.48, 0.64, -4.28, -2.12, "linen_charcoal", bevel=0.03)
+    b.box(-2.6, -0.4, 0.25, 0.55, -4.2, -2.2, "linen_ivory", bevel=0.07, soft=True)
+    b.box(-2.0, -0.35, 0.5, 0.6, -4.25, -2.15, "linen_ivory", bevel=0.045, soft=True)
+    b.box(-1.05, -0.65, 0.48, 0.64, -4.28, -2.12, "linen_charcoal", bevel=0.035, soft=True)
     for z in (-3.65, -2.75):
-        b.box(-2.55, -2.25, 0.55, 0.95, z - 0.4, z + 0.4, "linen_ivory", bevel=0.05)
-        b.box(-2.3, -2.12, 0.55, 0.85, z - 0.32, z + 0.32, "linen_charcoal", bevel=0.04)
+        b.box(-2.55, -2.25, 0.55, 0.95, z - 0.4, z + 0.4, "linen_ivory", bevel=0.09, soft=True)
+        b.box(-2.3, -2.12, 0.55, 0.85, z - 0.32, z + 0.32, "linen_charcoal", bevel=0.06, soft=True)
     # Nightstands with linen-shaded lamps.
     for z in (-4.7, -1.7):
         b.box(-W + 0.05, -2.2, 0.15, 0.55, z - 0.25, z + 0.25, "walnut", bevel=0.01)
@@ -177,9 +177,9 @@ def bedroom(b):
     b.box(2.705, 2.71, 2.05, 2.3, -3.4, -3.05, "art_b")
     # Daybed along the glazing and a linen rug under the bed.
     b.box(-2.6, -0.95, 0.0, 0.3, -1.05, -0.3, "walnut", bevel=0.01)
-    b.box(-2.6, -0.95, 0.3, 0.44, -1.05, -0.3, "velvet_taupe", bevel=0.05)
+    b.box(-2.6, -0.95, 0.3, 0.44, -1.05, -0.3, "velvet_taupe", bevel=0.05, soft=True)
     for x in (-2.3, -1.9):
-        b.box(x - 0.18, x + 0.18, 0.44, 0.8, -1.02, -0.88, "linen_charcoal", bevel=0.04)
+        b.box(x - 0.18, x + 0.18, 0.44, 0.8, -1.02, -0.88, "linen_charcoal", bevel=0.06, soft=True)
     b.box(-1.95, 1.75, 0.0, 0.012, -4.7, -1.4, "linen_charcoal")
     # Sheer curtains, pleated, either side of the glazing, on a ceiling track.
     for x0 in (-W + 0.05, W - 0.75):
@@ -193,15 +193,32 @@ def balcony(b):
     """Bistro table, two chairs and a lounger beside the bay's planter (the planter is part of the façade module)."""
     b.cylinder(-1.45, 0, 1.2, 0.03, 0.72, "brass", segments=8)
     b.cylinder(-1.45, 0.7, 1.2, 0.32, 0.03, "stone_vanity", segments=28)
-    for x, yaw in ((-2.15, 0.35), (-0.75, -0.35)):
-        xf = T(x, 0, 1.25, yaw)
-        b.box(-0.27, 0.27, 0.0, 0.42, -0.25, 0.25, "walnut", xf=xf, bevel=0.03)
-        b.box(-0.25, 0.25, 0.42, 0.5, -0.23, 0.23, "linen_ivory", xf=xf, bevel=0.03)
-        b.box(-0.25, 0.25, 0.5, 0.85, -0.25, -0.18, "linen_ivory", xf=xf, bevel=0.03)
-    b.box(0.15, 0.85, 0.0, 0.3, 0.3, 2.1, "walnut", bevel=0.02)
-    b.box(0.17, 0.83, 0.3, 0.38, 0.32, 2.08, "linen_ivory", bevel=0.03)
-    back = Matrix.Translation(B(0.5, 0.36, 1.85)) @ Matrix.Rotation(-0.7, 4, "X")
-    b.box(-0.33, 0.33, 0, 0.08, 0, 0.6, "linen_ivory", xf=back, bevel=0.03)
+    for x, yaw in ((-2.15, 0.35 + math.pi), (-0.75, -0.35 + math.pi)):
+        teak_armchair(b, T(x, 0, 1.3, yaw))
+    # Lounger: slatted teak frame on four legs, a thin cushion and a raised back.
+    xf = T(0.5, 0, 1.2, 0.0)
+    for sx in (-0.31, 0.31):
+        b.box(sx - 0.03, sx + 0.03, 0.24, 0.3, -0.92, 0.92, "walnut", xf=xf, bevel=0.01)
+        for sz in (-0.85, 0.85):
+            b.box(sx - 0.03, sx + 0.03, 0, 0.24, sz - 0.03, sz + 0.03, "walnut", xf=xf)
+    for k in range(14):
+        z = -0.88 + k * 0.125
+        b.box(-0.3, 0.3, 0.27, 0.3, z, z + 0.09, "walnut", xf=xf)
+    b.box(-0.29, 0.29, 0.3, 0.37, -0.9, 0.35, "linen_ivory", xf=xf, bevel=0.03, soft=True)
+    back = xf @ Matrix.Translation(B(0, 0.32, 0.38)) @ Matrix.Rotation(-0.75, 4, "X")
+    b.box(-0.29, 0.29, 0, 0.07, 0, 0.62, "linen_ivory", xf=back, bevel=0.03, soft=True)
+
+
+def teak_armchair(b, xf):
+    """Low outdoor armchair (reference balcony): teak legs and arms, deep seat and back cushions. Faces local +Z."""
+    for sx in (-0.31, 0.31):
+        for sz in (-0.27, 0.27):
+            b.box(sx - 0.025, sx + 0.025, 0, 0.62 if sz < 0 else 0.56, sz - 0.025, sz + 0.025, "walnut", xf=xf)
+        b.box(sx - 0.035, sx + 0.035, 0.56, 0.6, -0.3, 0.32, "walnut", xf=xf, bevel=0.01)
+    b.box(-0.29, 0.29, 0.2, 0.24, -0.28, 0.28, "walnut", xf=xf)
+    b.box(-0.28, 0.28, 0.24, 0.38, -0.25, 0.28, "linen_ivory", xf=xf, bevel=0.04, soft=True)
+    back = xf @ Matrix.Translation(B(0, 0.36, -0.24)) @ Matrix.Rotation(0.22, 4, "X")
+    b.box(-0.27, 0.27, 0, 0.42, -0.07, 0.07, "linen_ivory", xf=back, bevel=0.04, soft=True)
 
 
 def glass(g):
