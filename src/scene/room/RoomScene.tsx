@@ -22,6 +22,7 @@ const GLOW: Record<string, Color> = {
   cove: new Color('#ffd29a').multiplyScalar(1.6),
   shade: new Color('#ffcf94').multiplyScalar(1.1),
   mirror_glow: new Color('#ffe2bd').multiplyScalar(1.2),
+  downlight: new Color('#fff0d8').multiplyScalar(2.2),
 };
 /**
  * How much of the room probe each polished surface reflects. Only genuinely glossy finishes: oiled wood, the

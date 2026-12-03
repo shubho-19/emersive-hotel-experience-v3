@@ -293,7 +293,7 @@ def set_bake_target(image):
         m.node_tree.nodes.active = node
 
 
-def bake(obj, size, name, state):
+def bake(obj, size, name, state, divs=(1, 2)):
     img = bpy.data.images.new(name, size, size, alpha=False, float_buffer=True)
     set_bake_target(img)
     bpy.ops.object.select_all(action="DESELECT")
@@ -303,7 +303,7 @@ def bake(obj, size, name, state):
         type="DIFFUSE", pass_filter={"DIRECT", "INDIRECT"}, margin=max(4, size // 128), margin_type="EXTEND",
         use_clear=True, target="IMAGE_TEXTURES",
     )
-    return save_lightmap(img, name, STATES[state]["percentile"])
+    return save_lightmap(img, name, STATES[state]["percentile"], divs)
 
 
 def blur_inside_islands(px, mask, radius=1):
@@ -318,7 +318,8 @@ def blur_inside_islands(px, mask, radius=1):
     return np.where(cnt[..., None] > 0, acc / np.maximum(cnt, 1)[..., None], px)
 
 
-def save_lightmap(img, name, percentile):
+def save_lightmap(img, name, percentile, divs=(1, 2)):
+    """Saves the bake at full size and each downsized copy in `divs` (2 = half size, 4 = quarter)."""
     w, h = img.size
     px = np.empty(w * h * 4, np.float32)
     img.pixels.foreach_get(px)
@@ -331,9 +332,9 @@ def save_lightmap(img, name, percentile):
     srgb = np.where(enc <= 0.0031308, enc * 12.92, 1.055 * np.power(enc, 1 / 2.4) - 0.055)
     out_dir = os.path.join(ROOT, "public", "lightmaps")
     os.makedirs(out_dir, exist_ok=True)
-    for div in (1, 2):
+    for div in divs:
         ww, hh = w // div, h // div
-        data = srgb if div == 1 else srgb.reshape(hh, 2, ww, 2, 3).mean(axis=(1, 3))
+        data = srgb if div == 1 else srgb.reshape(hh, div, ww, div, 3).mean(axis=(1, 3))
         out = bpy.data.images.new(f"{name}_{ww}", ww, hh, alpha=False)
         out.colorspace_settings.name = "Non-Color"
         rgba = np.concatenate([data, np.ones((hh, ww, 1), np.float32)], axis=2).astype(np.float32)

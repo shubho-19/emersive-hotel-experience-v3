@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useGLTF, useTexture } from '@react-three/drei';
 import {
   BufferAttribute,
@@ -10,6 +10,7 @@ import {
   MeshStandardMaterial,
   MixOperation,
   SRGBColorSpace,
+  TextureLoader,
   Vector3,
   type BufferGeometry,
   type InstancedMesh,
@@ -37,7 +38,13 @@ const BASE = import.meta.env.BASE_URL;
 const MODEL = `${BASE}models/exterior.glb`;
 const FOLIAGE = `${BASE}textures/foliage.webp`;
 const low = lowDetail();
-const size = (kind: keyof typeof lightmaps.sizes) => lightmaps.sizes[kind][low ? 1 : 0];
+/** Sizes are listed largest first; the first view uses the second-smallest (the smallest on low-detail devices). */
+const size = (kind: keyof typeof lightmaps.sizes) => {
+  const sizes: number[] = lightmaps.sizes[kind];
+  return sizes[sizes.length - (low ? 1 : 2)];
+};
+/** The hotel grounds are seen closest: on capable devices a full-size bake replaces the first one once the scene shows. */
+const SITE_HD = !low && lightmaps.sizes.site.length > 2 ? lightmaps.sizes.site[0] : null;
 const map = (name: string) => `${BASE}lightmaps/${name}.webp`;
 /** Golden-hour maps load with the scene; night maps follow once it is showing (nightMaps.ts). */
 const LIGHTMAPS = [
@@ -48,7 +55,7 @@ const LIGHTMAPS = [
 ];
 const night = (name: string) => nightSlot(map(name), (t) => prepareLightmap(t));
 const NIGHT = {
-  site: night(`site_night_${size('site')}`),
+  site: night(`site_night_${SITE_HD ?? size('site')}`), // night loads after the first view anyway: full size on desktop
   river: night(`module_river_night_${size('module')}`),
   city: night(`module_city_night_${size('module')}`),
   district: night(`city_night_${size('city')}`),
@@ -160,6 +167,29 @@ function useBakedParts(node: Object3D | undefined, pair: LightmapPair | null) {
 export function Site() {
   const { nodes, pairs } = useExteriorAssets();
   const parts = useBakedParts(nodes.site, pairs.site);
+  const invalidate = useThree((s) => s.invalidate);
+  // Sharper terrace, pool deck and forecourt light once the first view is up (desktop only; night is full size already).
+  useEffect(() => {
+    if (!SITE_HD) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      const loader = new TextureLoader();
+      void loader
+        .loadAsync(map(`site_golden_${SITE_HD}`))
+        .then((golden) => {
+          if (cancelled) return;
+          const previous = parts[0]?.material.lightMap;
+          for (const p of parts) p.material.lightMap = prepareLightmap(golden);
+          previous?.dispose();
+          invalidate();
+        })
+        .catch(() => undefined); // the first bake stays
+    }, 3000);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [parts, invalidate]);
   const glass = useMemo(
     () => new MeshStandardMaterial({ color: '#8d959e', metalness: 1, roughness: 0.08, envMapIntensity: 0.9 }),
     [],

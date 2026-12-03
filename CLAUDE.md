@@ -130,6 +130,17 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
 - **No coplanar surfaces:** the build scripts keep overlapping surfaces apart: lawn strips stop at the drive, kerbs and boat decks stand proud, piers and bridge decks butt rather than overlap, and wing returns use the neighbouring end wall. The arrival drive is laid in stone setts, and asphalt is a weathered grey (about 10% reflectance).
 - **Room and balcony:** linen drapes stack either side of the doors, every balcony has a glass balustrade (instanced in `FacadeWindows.tsx`), and the balcony stop stands just outside the doors so the rail frames the view. The skyline panorama samples without `fract()`, which had drawn a seam line.
 
+**Recorded decision (realism pass, 2026-12-03):** the user raised the total budget to 10–20 MB for realism; the first view stays light and heavier assets load on demand.
+- **Room:**
+  - 2K Poly Haven colour maps at their published real-world scale (`TEXTURE_SIZE` in `blender/build_room.py`).
+  - Lightmaps baked at 4096 for desktop, with 2048 on low-detail devices.
+  - `room_low.glb` carries 1024 px textures for low-detail devices.
+  - Modern detailing: shadow-gap skirting and architraves, recessed downlights that glow after dark, a linear ceiling diffuser, a channel-tufted headboard and pleated drapes.
+  - Only glossy finishes (mirror, glass, brass, polished stone, ceramic, water) reflect the probe; wood, parquet, tiles and fabrics are lit by the bake alone.
+  - Normal and roughness maps are not shipped: matte surfaces have no runtime specular to show them.
+- **Approach:** the room interior mounts when entering starts and the approach waits until it is drawn, so the camera looks into the furnished room through the glass.
+- **Exterior:** the hotel grounds bake at 4096. The first view uses the 2048 set; on desktop the 4096 set replaces it a few seconds later.
+
 ### Experience, motion, performance, and access
 
 - Keep the interface minimal, premium, cinematic, and grounded in realistic architecture and interiors. Favor believable scale, material response, lighting, and considered composition over decorative effects.

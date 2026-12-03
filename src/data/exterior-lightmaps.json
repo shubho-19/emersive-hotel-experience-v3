@@ -1,16 +1,17 @@
 {
   "scales": {
-    "site_golden": 1.0964295864105225,
+    "site_golden": 1.110618233680725,
     "module_river_golden": 1.1951837539672852,
     "module_city_golden": 0.25282424688339233,
     "city_golden": 0.5327497720718384,
-    "site_night": 1.3787721395492554,
-    "module_river_night": 0.3661643862724304,
+    "site_night": 1.3749384880065918,
+    "module_river_night": 0.36616435647010803,
     "module_city_night": 0.3662507236003876,
     "city_night": 0.05087707191705704
   },
   "sizes": {
     "site": [
+      4096,
       2048,
       1024
     ],

@@ -9,14 +9,20 @@ Record the source and licence for every external model, texture, font, or sound 
 
 | Hotel exterior (`public/models/exterior.glb`, 432 KB) and its lightmaps (`public/lightmaps/*.webp`, 0.6 MB desktop set, 0.26 MB mobile set) | glTF model, baked lightmaps | Made for this project with `blender/build_exterior.py` | Project's own work; nothing imported | Tower, wings, podium, river terrace, pool, landscape | 2026-12-03 |
 
-| Herringbone Parquet (`blender/textures/floor_oak.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/herringbone_parquet), by Jenelle van Heerden and Sergej Majboroda | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedroom floor | 2026-12-03 |
-| Marble 01 (`blender/textures/travertine.webp`, `stone_vanity.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/marble_01), by Rob Tuytel | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bathroom and entry floor and walls, vanity top (darkened) | 2026-12-03 |
-| American Walnut Veneer (`blender/textures/walnut.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/american_walnut_veneer), by Jenelle van Heerden | [CC0 1.0](https://polyhaven.com/license) | Room 2106 joinery and bed wall (warmed) | 2026-12-03 |
-| Beige Wall 001 (`blender/textures/plaster.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/beige_wall_001), by Dimitrios Savva and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 walls and ceiling | 2026-12-03 |
-| Rough Linen (`blender/textures/linen_ivory.webp`, `linen_charcoal.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/rough_linen), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedding, curtains, rug (recoloured) | 2026-12-03 |
-| Velour Velvet (`blender/textures/velvet_taupe.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/velour_velvet), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 headboard and daybed (recoloured) | 2026-12-03 |
+| Herringbone Parquet (`blender/textures/floor_oak.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/herringbone_parquet), by Jenelle van Heerden and Sergej Majboroda | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedroom floor | 2026-12-03 |
+| Marble 01 (`blender/textures/travertine.webp`, `stone_vanity.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/marble_01), by Rob Tuytel | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bathroom and entry floor and walls, vanity top (darkened) | 2026-12-03 |
+| American Walnut Veneer (`blender/textures/walnut.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/american_walnut_veneer), by Jenelle van Heerden | [CC0 1.0](https://polyhaven.com/license) | Room 2106 joinery and bed wall (warmed) | 2026-12-03 |
+| Beige Wall 001 (`blender/textures/plaster.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/beige_wall_001), by Dimitrios Savva and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 walls and ceiling | 2026-12-03 |
+| Rough Linen (`blender/textures/linen_ivory.webp`, `linen_charcoal.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/rough_linen), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedding, curtains, rug (recoloured) | 2026-12-03 |
+| Velour Velvet (`blender/textures/velvet_taupe.webp`) | Texture (colour map, 2K source) | [Poly Haven](https://polyhaven.com/a/velour_velvet), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 headboard and daybed (recoloured) | 2026-12-03 |
 
-The room textures were downloaded at 1k from the Poly Haven API, then recoloured and resized with ffmpeg (greyscale and tinted for the fabrics, warmed for the walnut, darkened for the vanity stone) and saved as WebP. The Blender room build embeds them in the room model.
+The room textures were first downloaded at 1k, then on 2026-12-03 again at 2K from the Poly Haven API (colour, normal and roughness maps; only the colour maps ship).
+
+- **Processing:** each colour map was matched with ffmpeg to the average colour of the earlier version (fabrics desaturated first, walnut warmed, vanity stone darkened) and saved as WebP.
+- **Sizes:** 2048 px for the parquet, marble and walnut; 1024 px for plaster, vanity stone and fabrics.
+- **Scale:** each texture repeats at its source's published scan size, for example 3.4 m for the parquet and 0.27 m for the linen.
+- **Where they ship:** the Blender room build embeds them in `public/models/room.glb`, and `room_low.glb` carries 1024 px copies for low-detail devices.
+- **Not shipped:** the normal and roughness maps. The room's matte surfaces are lit only by the bake, which can't resolve their detail. The 2K downloads stay outside the repository.
 
 ## Stage 1 notes: tower and waterfront (2026-12-03)
 

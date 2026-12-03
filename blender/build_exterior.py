@@ -375,12 +375,12 @@ def main():
     if BAKE:
         for state in STATES:
             apply_state(state, sun)
-            scales[f"site_{state}"] = bake(site, 2048, f"site_{state}", state)
+            scales[f"site_{state}"] = bake(site, 4096, f"site_{state}", state, divs=(1, 2, 4))
             for face, hero in heroes.items():
                 scales[f"module_{face}_{state}"] = bake(hero, 512, f"module_{face}_{state}", state)
             scales[f"city_{state}"] = bake(city, 2048, f"city_{state}", state)
         with open(os.path.join(ROOT, "src", "data", "exterior-lightmaps.json"), "w", encoding="utf-8") as fh:
-            json.dump({"scales": scales, "sizes": {"site": [2048, 1024], "module": [512, 256], "city": [2048, 1024]}}, fh, indent=2)
+            json.dump({"scales": scales, "sizes": {"site": [4096, 2048, 1024], "module": [512, 256], "city": [2048, 1024]}}, fh, indent=2)
     if BACKDROP_RENDER:
         # Only what lies beyond the 3D city goes into the panorama.
         near = [o for o in col.objects if o.name.startswith(("site", "city", "module", "tree", "palm"))]

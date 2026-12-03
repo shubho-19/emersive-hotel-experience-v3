@@ -7,9 +7,11 @@ import { lowDetail } from './webgl';
  * read them from memory and nothing is fetched twice. All three vacant rooms share these files.
  */
 const BASE = import.meta.env.BASE_URL;
-const size = lightmaps.sizes[lowDetail() ? 1 : 0];
+const low = lowDetail();
+const size = lightmaps.sizes[low ? 1 : 0];
+/** Low-detail devices get the same room with 1K textures and half-size lightmaps. */
 export const ROOM_FILES = {
-  model: `${BASE}models/room.glb`,
+  model: `${BASE}models/${low ? 'room_low' : 'room'}.glb`,
   golden: `${BASE}lightmaps/room_golden_${size}.webp`,
   night: `${BASE}lightmaps/room_night_${size}.webp`,
 } as const;

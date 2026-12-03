@@ -4,7 +4,8 @@ import react from '@vitejs/plugin-react';
 
 /** Byte size of every room file, so the loader can show a percentage even when the host gzips a response. */
 function roomFileSizes(): Record<string, number> {
-  const sizes: Record<string, number> = { 'models/room.glb': statSync('public/models/room.glb').size };
+  const sizes: Record<string, number> = {};
+  for (const name of ['room.glb', 'room_low.glb']) sizes[`models/${name}`] = statSync(`public/models/${name}`).size;
   for (const name of readdirSync('public/lightmaps').filter((n) => n.startsWith('room_'))) {
     sizes[`lightmaps/${name}`] = statSync(`public/lightmaps/${name}`).size;
   }

@@ -8,7 +8,7 @@ Run from the project root (Blender 5.3):
 
 Writes  blender/room.blend             (editable source)
         blender/build/room.raw.glb     (compressed to public/models/room.glb, see blender/README.md)
-        public/lightmaps/room_{golden,night}_{2048,1024}.webp
+        public/lightmaps/room_{golden,night}_{4096,2048}.webp
         src/data/room-lightmaps.json
 
 Room-local frame (the web app places it with roomFrame): origin on the glazing line at floor level,
@@ -34,9 +34,15 @@ H_LOW = 2.7  # entry and bathroom ceiling, lowered for services
 Z_BATH = -5.6  # bathroom / bedroom partition
 X_ENTRY = 1.2  # bathroom / entry passage partition
 TEX = os.path.join(ROOT, "blender", "textures")
-# Real-world size of one texture repeat, in metres, for the planar texture UVs.
-TEXTURE_SIZE = {"floor_oak": 2.2, "travertine": 2.4, "stone_vanity": 1.2, "walnut": 1.6, "plaster": 2.5,
-                "linen_ivory": 0.5, "linen_charcoal": 0.8, "velvet_taupe": 1.2}
+# Real-world size of one texture repeat, in metres, for the planar texture UVs: each source's published scan size
+# (Poly Haven "dimensions"), so planks, grain, weave and veining read at their true scale.
+TEXTURE_SIZE = {"floor_oak": 3.4, "travertine": 1.5, "stone_vanity": 1.5, "walnut": 1.0, "plaster": 3.0,
+                "linen_ivory": 0.27, "linen_charcoal": 0.27, "velvet_taupe": 0.28}
+
+
+# Recessed downlights: the fittings drawn in the ceiling and the spot lights baked from them.
+DOWNLIGHTS = [(x, H, z) for x in (-1.0, 1.4) for z in (-4.6, -2.6, -0.9)] + [
+    (1.7, H_LOW, -7.6), (1.7, H_LOW, -6.2), (-0.6, H_LOW, -6.75), (-2.3, H_LOW, -6.8), (-2.1, H_LOW, -8.5)]
 
 
 def textured(name, rough):
@@ -58,6 +64,8 @@ def make_room_materials():
     material("bath_water", "#9cc3c0", 0.05)
     material("brass", "#b08d57", 0.3)
     material("black_glass", "#0b0c0e", 0.1)
+    material("shadow_gap", "#15130f", 0.95)  # recessed reveals: skirting, door architrave, ceiling diffuser
+    material("downlight", "#f3eee6", 0.5)  # recessed downlight trims; glow after dark
     material("art_a", "#b89a7a", 0.9)
     material("art_b", "#5e6b70", 0.9)
     # Self-lit at night (strengths: golden, night); the room's other light comes from lamps below.
@@ -91,9 +99,14 @@ def shell(b):
         b.box(x0, x1, H - 0.25, H, Z_BATH, -0.2, "plaster")
         edge = x1 if x0 < 0 else x0
         b.box(edge - 0.01, edge + 0.01, H - 0.27, H - 0.24, Z_BATH + 0.1, -0.3, "cove")
-    # Skirting.
-    b.box(-W, -W + 0.015, 0, 0.08, Z_BATH, 0, "walnut")
-    b.box(W - 0.015, W, 0, 0.08, -D, 0, "walnut")
+    # Shadow-gap skirting: a dark 20 mm reveal where the walls meet the floor, instead of a skirting board.
+    b.box(-W, -W + 0.004, 0, 0.02, Z_BATH, 0, "shadow_gap")
+    b.box(W - 0.004, W, 0, 0.02, -D, 0, "shadow_gap")
+    # Linear supply diffuser in the ceiling along the glazing, and recessed downlights where the bake's spots are.
+    b.box(-2.0, 2.0, H - 0.004, H, -0.62, -0.58, "shadow_gap")
+    for x, y, z in DOWNLIGHTS:
+        b.cylinder(x, y - 0.003, z, 0.055, 0.002, "shadow_gap", segments=20)  # dark trim ring, seen around the lens
+        b.cylinder(x, y - 0.006, z, 0.045, 0.002, "downlight", segments=20)
 
 
 def bathroom(b):
@@ -133,6 +146,9 @@ def entry(b):
     # Door, frame and handle; full-height wardrobe along the passage.
     b.box(1.45, 2.45, 0, 2.3, -D + 0.0, -D + 0.05, "walnut")
     b.box(1.4, 2.5, 2.3, 2.38, -D, -D + 0.07, "walnut")
+    for x0, x1 in ((1.38, 1.4), (2.5, 2.52)):  # shadow-gap architrave: the flush frame sits in a dark reveal
+        b.box(x0, x1, 0, 2.4, -D, -D + 0.004, "shadow_gap")
+    b.box(1.38, 2.52, 2.38, 2.4, -D, -D + 0.004, "shadow_gap")
     b.box(1.55, 1.58, 1.0, 1.25, -D + 0.05, -D + 0.09, "brass")
     b.box(2.15, W, 0, H_LOW, -8.9, -6.2, "walnut")
     for z in (-8.0, -7.1):
@@ -145,7 +161,8 @@ def bedroom(b):
     for k in range(34):
         z = -4.95 + k * 0.1
         b.box(-W, -W + 0.04, 0, 2.6, z, z + 0.07, "walnut")
-    b.box(-W + 0.04, -W + 0.16, 0.45, 1.5, -4.2, -2.2, "velvet_taupe", bevel=0.04, soft=True)
+    for z0 in (-4.2, -3.53, -2.86):  # channel-tufted headboard: three upholstered panels
+        b.box(-W + 0.04, -W + 0.16, 0.45, 1.5, z0 + 0.01, z0 + 0.66, "velvet_taupe", bevel=0.05, soft=True)
     # Bed: recessed walnut plinth, mattress, duvet falling over the sides, runner and pillows.
     b.box(-2.55, -0.45, 0.0, 0.25, -4.1, -2.3, "walnut")
     b.box(-2.6, -0.4, 0.25, 0.55, -4.2, -2.2, "linen_ivory", bevel=0.07, soft=True)
@@ -181,12 +198,8 @@ def bedroom(b):
     for x in (-2.3, -1.9):
         b.box(x - 0.18, x + 0.18, 0.44, 0.8, -1.02, -0.88, "linen_charcoal", bevel=0.06, soft=True)
     b.box(-1.95, 1.75, 0.0, 0.012, -4.7, -1.4, "linen_charcoal")
-    # Sheer curtains, pleated, either side of the glazing, on a ceiling track.
-    for x0 in (-W + 0.05, W - 0.75):
-        for k in range(9):
-            x = x0 + k * 0.08
-            b.box(x, x + 0.05, 0.02, H - 0.05, -0.22 + 0.03 * (k % 2), -0.2 + 0.03 * (k % 2), "linen_ivory")
-    b.box(-W, W, H - 0.05, H, -0.25, -0.17, "brass")
+    # Curtain track, recessed in the ceiling; the drapes hang from it (drapes()).
+    b.box(-W, W, H - 0.02, H, -0.21, -0.11, "shadow_gap")
 
 
 def balcony(b):
@@ -309,8 +322,7 @@ def planar_uvs(obj):
 def add_lights(col):
     """Lamps for the bake: ceiling downlights, bedside and desk lamps. Energies per state in LIGHTS."""
     warm = srgb_to_linear("#ffc98c")
-    spots = [(x, H - 0.02, z) for x in (-1.0, 1.4) for z in (-4.6, -2.6, -0.9)] + [(1.7, H_LOW - 0.02, -7.6), (1.7, H_LOW - 0.02, -6.2),
-             (-0.6, H_LOW - 0.02, -6.75), (-2.3, H_LOW - 0.02, -6.8), (-2.1, H_LOW - 0.02, -8.5), (-0.75, H_LOW - 0.02, -8.55)]
+    spots = [(x, y - 0.02, z) for x, y, z in DOWNLIGHTS] + [(-0.75, H_LOW - 0.02, -8.55)]  # and the rain shower
     lights = []
     for p in spots:
         d = bpy.data.lights.new("downlight", "SPOT")
@@ -400,9 +412,9 @@ def main():
             apply_state(state, sun)
             for kind, light in lights:
                 light.energy = LIGHTS[state][kind]
-            scales[f"room_{state}"] = bake(room, 2048, f"room_{state}", state)
+            scales[f"room_{state}"] = bake(room, 4096, f"room_{state}", state)
         with open(os.path.join(ROOT, "src", "data", "room-lightmaps.json"), "w", encoding="utf-8") as fh:
-            json.dump({"scales": scales, "sizes": [2048, 1024]}, fh, indent=2)
+            json.dump({"scales": scales, "sizes": [4096, 2048]}, fh, indent=2)
 
     # Texture UVs first (TEXCOORD_0), lightmap second (TEXCOORD_1); the exporter follows layer order.
     room.data.uv_layers.active_index = 0
