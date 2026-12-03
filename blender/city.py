@@ -220,7 +220,7 @@ def boat(b, x, z, yaw, length, seed):
     bm = b.bm
     verts = bmesh_hull(bm, xf)
     b._finish(verts, "boat_white")
-    b.box(-5.6, 4.2, 0.6, 0.7, -1.6, 1.6, "teak", xf=xf)
+    b.box(-5.6, 4.2, 0.6, 0.76, -1.6, 1.6, "teak", xf=xf)  # deck stands proud of the hull top
     b.box(-3.6, 2.2, 0.7, 2.3, -1.3, 1.3, "boat_white", xf=xf, bevel=0.15)
     b.box(-3.5, 2.3, 1.3, 1.9, -1.32, 1.32, "car_glass", xf=xf)
     if rnd(seed) > 0.5:
@@ -315,7 +315,7 @@ def build_city(col):
     # -- Near riverbank either side of the hotel: promenade, park and low buildings.
     near = av_edge + 2 * AV["halfWidth"]
     for x0, x1 in ((-ZONE, canal[0]), (SITE["x1"], ZONE)):
-        b.box(x0, x1, -0.3, KERB, near, bank, "paving", drop_bottom=True)
+        b.box(x0, x1 - (0.6 if x1 == canal[0] else 0), -0.3, KERB, near, bank, "paving", drop_bottom=True)  # stops at the quay wall
         b.plane(x0 + 2, x1 - 2, KERB + 0.01, bank - 46, bank - 13, "grass")
         b.box(x0, x1, lvl - 0.6, KERB, bank, bank + 0.6, "stone_dark")
         d.box(x0, x1, KERB + 1.0, KERB + 1.06, bank + 0.2, bank + 0.3, "bronze")
@@ -337,20 +337,23 @@ def build_city(col):
     for cx in canal:
         z_end = SITE["z0"] if cx == canal[1] else bank
         b.box(cx - 0.6 if cx == canal[0] else cx, cx if cx == canal[0] else cx + 0.6, lvl - 0.6, KERB, -ZONE, z_end, "stone_dark")
+    # Bridge decks sit just under the road surface; the avenue's own plane already crosses the canal.
     for zz, half in [(AV["z"], AV["halfWidth"] + 3)] + [(z, ROAD + WALK) for z in STREETS_Z]:
-        b.box(canal[0] - 1, canal[1] + 1, -0.6, 0.0, zz - half, zz + half, "concrete")
-        b.plane(canal[0] - 1, canal[1] + 1, 0.001, zz - half, zz + half, "asphalt")
+        b.box(canal[0] - 1, canal[1] + 1, -0.6, -0.03, zz - half, zz + half, "concrete")
+        if zz != AV["z"]:
+            b.plane(canal[0], canal[1], 0.0, zz - half, zz + half, "asphalt")  # the roads meet it at the quay edge
 
     # -- Marina west of the canal mouth: a jetty with finger piers and moored yachts.
     mx = -330
     pier(b, mx - 2, mx + 2, bank, bank + 52)
     for k in range(5):
         pz = bank + 10 + k * 9
-        pier(b, mx - 22, mx + 22, pz - 0.9, pz + 0.9)
+        for px0, px1 in ((mx - 22, mx - 2), (mx + 2, mx + 22)):  # finger piers either side of the jetty
+            pier(b, px0, px1, pz - 0.9, pz + 0.9)
         for side in (-1, 1):
             if rnd(k, side) < 0.8:
                 boat(d, mx + side * 12, pz + 4.2, 0.0 if side > 0 else math.pi, 10 + rnd(k, side, 2) * 7, k * 3 + side)
-    pier(b, 300 - 2, 300 + 2, bank, bank + 30)  # a ferry landing east of the hotel
+    pier(b, 300 - 2, 300 + 2, bank, bank + 26)  # a ferry landing east of the hotel, meeting its head
     pier(b, 290, 330, bank + 26, bank + 34)
     boat(d, 310, bank + 40, math.pi, 22, 77)
     boat(d, -90, 210, 0.15, 26, 78)  # river traffic, held still

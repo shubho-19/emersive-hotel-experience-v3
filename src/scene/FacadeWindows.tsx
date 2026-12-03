@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, ShaderMaterial, type InstancedMesh } from 'three';
-import { BAYS, GLAZING, type Bay } from '../data/building';
+import { Color, DoubleSide, ShaderMaterial, type InstancedMesh } from 'three';
+import { BALCONY_DEPTH, BAYS, GLAZING, type Bay } from '../data/building';
 import { ROOMS } from '../data/rooms';
 import { writeInstances, type InstanceTransform } from './instancing';
 import { eased } from './daylight';
@@ -48,6 +48,14 @@ BAYS.forEach((bay, i) => {
   }
 });
 
+/** Glass balustrade on every balcony, between the bronze shoe and handrail of the Blender bay (0.1 m to 1.04 m). */
+const RAIL_HEIGHT = 0.94;
+const rails: InstanceTransform[] = BAYS.map((bay) => {
+  const [x, y, z] = bay.position;
+  const d = BALCONY_DEPTH - 0.08;
+  return { position: [x + Math.sin(bay.rotationY) * d, y + 0.1 + RAIL_HEIGHT / 2, z + Math.cos(bay.rotationY) * d], rotationY: bay.rotationY };
+});
+
 /**
  * Night glow behind sheer curtains: brighter low down, soft vertical pleats, faded at the edges.
  * Opacity follows the time of day, so the panes vanish into the glass at golden hour.
@@ -77,10 +85,11 @@ const litMaterial = new ShaderMaterial({
     }`,
 });
 
-/** All occupied windows in two draw calls. They are not interactive. */
+/** All occupied windows and every balcony balustrade in three draw calls. They are not interactive. */
 export function FacadeWindows() {
   const glassRef = useRef<InstancedMesh>(null);
   const litRef = useRef<InstancedMesh>(null);
+  const railRef = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
     const g = glassRef.current;
@@ -90,6 +99,7 @@ export function FacadeWindows() {
       tints.forEach((c, i) => g.setColorAt(i, c));
       if (g.instanceColor) g.instanceColor.needsUpdate = true;
     }
+    if (railRef.current) writeInstances(railRef.current, rails);
     if (l) {
       writeInstances(l, lit);
       litTones.forEach((c, i) => l.setColorAt(i, c));
@@ -114,6 +124,10 @@ export function FacadeWindows() {
         renderOrder={2}
       >
         <planeGeometry args={[GLAZING.width - 0.1, GLAZING.height - 0.1]} />
+      </instancedMesh>
+      <instancedMesh ref={railRef} args={[undefined, undefined, rails.length]} raycast={() => null} renderOrder={3}>
+        <planeGeometry args={[GLAZING.width, RAIL_HEIGHT]} />
+        <meshStandardMaterial color="#a9bcc0" roughness={0.05} metalness={0.4} transparent opacity={0.22} depthWrite={false} side={DoubleSide} />
       </instancedMesh>
     </>
   );

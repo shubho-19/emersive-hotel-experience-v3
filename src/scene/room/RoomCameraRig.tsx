@@ -16,6 +16,8 @@ const LOOK_DISTANCE = 0.05;
 const WALK_SECONDS = 6.5;
 /** Moves to or from the entry pass the mouth of the passage, so the camera never cuts through the bathroom wall. */
 const PASSAGE: Point = [1.65, 1.6, -5.3];
+/** Which floor-plan space a room-local point is in. */
+const zoneOf = (x: number, z: number): RoomView => (z < -5.6 ? (x > 1.2 ? 'entry' : 'bathroom') : z > 0.3 ? 'balcony' : 'bedroom');
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const eye = new Vector3();
 const look = new Vector3();
@@ -50,6 +52,7 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
   };
   const goTo = (view: RoomView, transition: boolean) => lookFrom(VIEWPOINTS[view].position, VIEWPOINTS[view].lookAt, transition);
   const lastView = useRef<RoomView>(state.roomView);
+  const walkedOff = useRef(false);
 
   // The walk-in path in world space: eye positions, and look directions interpolated so the head turns smoothly.
   const walk = useMemo(() => {
@@ -207,19 +210,32 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     const controls = ref.current;
     if (!controls || state.stage !== 'room') return;
     controls.enabled = true;
-    if (state.walkAt) return; // stay where the visitor walked to
+    if (state.walkAt) {
+      // Stay where the visitor walked to; the next move starts from the space they are in.
+      lastView.current = zoneOf(state.walkAt[0], state.walkAt[1]);
+      walkedOff.current = true;
+      return;
+    }
     controls.smoothTime = 0.55;
     const from = lastView.current;
-    lastView.current = state.roomView;
-    let cancelled = false;
-    if (smooth && from !== state.roomView && (from === 'entry' || state.roomView === 'entry')) {
-      const to = VIEWPOINTS[state.roomView];
-      void beat(lookFrom(PASSAGE, to.lookAt, true), 650).then(() => {
-        if (!cancelled) void goTo(state.roomView, true);
-      });
-    } else {
-      void goTo(state.roomView, smooth);
+    const to = state.roomView;
+    lastView.current = to;
+    const walked = walkedOff.current;
+    walkedOff.current = false;
+    // Waypoints that keep the camera out of walls: out of the bathroom through its opening, and via the passage mouth.
+    const route: Point[] = [];
+    if (smooth && from !== to) {
+      if (from === 'bathroom' && walked) route.push(VIEWPOINTS.bathroom.position); // walked in deep
+      if (from === 'entry' || to === 'entry') route.push(PASSAGE);
     }
+    let cancelled = false;
+    void (async () => {
+      for (const p of route) {
+        await beat(lookFrom(p, VIEWPOINTS[to].lookAt, true), 650);
+        if (cancelled) return;
+      }
+      void goTo(to, smooth);
+    })();
     return () => {
       cancelled = true;
     };

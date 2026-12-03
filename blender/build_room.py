@@ -209,6 +209,36 @@ def balcony(b):
     b.box(-0.29, 0.29, 0, 0.07, 0, 0.62, "linen_ivory", xf=back, bevel=0.03, soft=True)
 
 
+def drapes(b):
+    """Linen curtains stacked either side of the sliding doors, hung from a ceiling track: pleated closed shells."""
+    for x0, x1 in ((-W + 0.02, -1.95), (1.95, W - 0.02)):
+        drape(b, x0, x1)
+
+
+def drape(b, x0, x1, zc=-0.16, y0=0.02, y1=H - 0.02, pleat=0.15, depth=0.05):
+    bm = b.bm
+    n = max(4, int((x1 - x0) / 0.025))
+    rows = []
+    for off in (0.0, -0.02):  # the cloth's two faces
+        row = []
+        for i in range(n + 1):
+            x = x0 + (x1 - x0) * i / n
+            z = zc + off + depth / 2 * math.sin(2 * math.pi * (x - x0) / pleat)
+            row.append((bm.verts.new(B(x, y0, z)), bm.verts.new(B(x, y1, z))))
+        rows.append(row)
+    front, back = rows
+    faces = []
+    for i in range(n):
+        for row in (front, back):
+            faces.append(bm.faces.new((row[i][0], row[i + 1][0], row[i + 1][1], row[i][1])))
+        faces.append(bm.faces.new((front[i][1], front[i + 1][1], back[i + 1][1], back[i][1])))
+        faces.append(bm.faces.new((front[i][0], back[i][0], back[i + 1][0], front[i + 1][0])))
+    for i in (0, n):
+        faces.append(bm.faces.new((front[i][0], front[i][1], back[i][1], back[i][0])))
+    bmesh.ops.recalc_face_normals(bm, faces=faces)
+    b._finish([v for row in rows for pair in row for v in pair], "linen_ivory")
+
+
 def teak_armchair(b, xf):
     """Low outdoor armchair (reference balcony): teak legs and arms, deep seat and back cushions. Faces local +Z."""
     for sx in (-0.31, 0.31):
@@ -338,6 +368,7 @@ def main():
     entry(b)
     bedroom(b)
     balcony(b)
+    drapes(b)
     room = b.build(col)
     g = Builder("room_glass")
     glass(g)

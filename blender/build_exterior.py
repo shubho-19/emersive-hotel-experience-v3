@@ -119,8 +119,6 @@ def build_site(col):
         x0, x1 = w["x0"], w["x0"] + w["bays"] * BW
         top = PODIUM + w["floors"] * FH
         b.box(x1, x1 + END, PODIUM, top, w["cityFace"], w["riverFace"], "stone", bevel=0.02)
-        if x0 > HALF_X + END + 0.01:  # the end wall shared with the taller neighbour is hidden
-            pass
         b.box(x0, x1 + END, top - SLAB, top + 0.25, w["cityFace"], w["riverFace"], "paving")
         b.box(x0, x1 + END, top + 0.25, top + 1.2, w["riverFace"] - 0.3, w["riverFace"], "stone")
         b.box(x0, x1 + END, top + 0.25, top + 1.2, w["cityFace"], w["cityFace"] + 0.3, "stone")
@@ -134,15 +132,7 @@ def build_site(col):
                 b.box(px + dx - 0.08, px + dx + 0.08, top + 0.25, top + 3.0, (w["riverFace"] + w["cityFace"]) / 2 + dz - 0.08, (w["riverFace"] + w["cityFace"]) / 2 + dz + 0.08, "bronze")
         for k in range(12):
             b.box(px - 4.4, px + 4.4, top + 2.9, top + 3.1, (w["riverFace"] + w["cityFace"]) / 2 - 3.3 + k * 0.6 - 0.04, (w["riverFace"] + w["cityFace"]) / 2 - 3.3 + k * 0.6 + 0.04, "bronze")
-        if w["riverFace"] < OUT - 0.01:  # the taller block's exposed river-side return
-            pass
-    # Stone returns where a wing's façade steps back from the block beside it.
-    prev_face = OUT
-    prev_x = HALF_X + END
-    prev_top = TH
-    for w in SPEC["wings"]:
-        b.box(w["x0"] - 0.6 if w["x0"] > prev_x else prev_x - END, w["x0"], PODIUM, min(prev_top, PODIUM + w["floors"] * FH), w["riverFace"], prev_face, "stone")
-        prev_face, prev_x, prev_top = w["riverFace"], w["x0"] + w["bays"] * BW, PODIUM + w["floors"] * FH
+    # Where a wing's façade steps back, the taller neighbour's end wall (full depth) is the return.
 
     # -- Podium: limestone colonnade, deep canopy, roof terrace.
     b.box(pod["x0"], pod["x1"], PODIUM - 0.6, PODIUM, pod["z0"], pod["z1"] + 3.0, "stone", bevel=0.03)
@@ -175,17 +165,18 @@ def build_site(col):
         (sx0 + 4, sx1 - 4, sz1 - 20, sz1 - 7),
         (sx0 + 4, pod["x0"] - 4, sz0 + 4, pod["z1"] + 6),
         (pod["x1"] + 4, sx1 - 4, sz0 + 4, pod["z1"] + 6),
-        (-40, 70, sz0 + 3, sz0 + 10),
+        (-40, -30, sz0 + 3, sz0 + 10),  # verge either side of the drive, never across it
+        (36, 70, sz0 + 3, sz0 + 10),
     ]
     drive = (-30, 36, sz0, pod["z0"] - 1)
     for r in lawns:
         b.plane(r[0], r[1], RAISE, r[2], r[3], "grass")
-    b.plane(drive[0], drive[1], RAISE, drive[2], drive[3], "asphalt")
+    b.plane(drive[0], drive[1], RAISE, drive[2], drive[3], "stone_dark")  # stone setts, as hotel forecourts are laid
     for r in rects_minus((sx0, sx1, sz0, sz1), holes + lawns + [drive]):
         b.plane(r[0], r[1], RAISE, r[2], r[3], "paving")
     # Kerbs where the raised site meets the street and the neighbouring plot.
-    b.box(sx0, sx1, -0.05, RAISE, sz0, sz0 + 0.3, "stone", drop_bottom=True)
-    b.box(sx1 - 0.3, sx1, -0.05, RAISE, sz0, sz1, "stone", drop_bottom=True)
+    b.box(sx0, sx1, -0.05, RAISE + 0.03, sz0, sz0 + 0.3, "stone", drop_bottom=True)
+    b.box(sx1 - 0.3, sx1, -0.05, RAISE + 0.03, sz0, sz1, "stone", drop_bottom=True)
     # Pool coping, tiled basin.
     b.box(pool["x0"] - 0.4, pool["x1"] + 0.4, RAISE, RAISE + 0.04, pool["z0"] - 0.4, pool["z0"], "stone")
     b.box(pool["x0"] - 0.4, pool["x1"] + 0.4, RAISE, RAISE + 0.04, pool["z1"], pool["z1"] + 0.4, "stone")
@@ -231,8 +222,8 @@ def build_site(col):
     for k in range(5):
         SITE_TREES.append(("tree_rain", sx0 + 12 + (k % 2) * 16, RAISE, -10 - k * 9, k * 1.1, 0.9))
         SITE_TREES.append(("tree_rain", pod["x1"] + 10 + (k % 2) * 12, RAISE, -10 - k * 9, k * 0.7, 0.85))
-    for k in range(7):
-        SITE_TREES.append(("tree_slim", -36 + k * 15, RAISE, sz0 + 6.5, k * 0.9, 0.9))
+    for x in (-36, -33, 42, 50, 58, 66):  # on the verges, clear of the drive
+        SITE_TREES.append(("tree_slim", x, RAISE, sz0 + 6.5, x * 0.9, 0.9))
 
     # Arrival court on the city side: a fountain on the drive, palms along it, a hedge to the avenue, cars at the door.
     fx, fz = 3.0, (sz0 + pod["z0"] - 12) / 2
@@ -247,6 +238,27 @@ def build_site(col):
         b.box(x0, x1, RAISE, RAISE + 1.2, sz0 + 0.8, sz0 + 2.0, "hedge", bevel=0.15)
     for k, x in enumerate((-6.0, 9.0)):
         car(b, x, pod["z0"] - 6.5, 0.0, 300 + k, y=RAISE)
+    # Guest parking along both edges of the drive, a few bays left empty.
+    for k, (x, z) in enumerate([(-26.5, -57.0), (-26.5, -50.5), (-26.5, -44.0), (32.5, -57.0), (32.5, -44.0), (32.5, -37.5)]):
+        car(b, x, z, math.pi / 2 if x < 0 else -math.pi / 2, 310 + k, y=RAISE)
+
+    # A fuller garden: clipped box balls along the colonnade and lawns, benches on the quay promenade.
+    for x in range(int(pod["x0"]) + 3, int(pod["x1"]) - 2, 6):
+        if -30 < x < 36:
+            continue  # the porte-cochère and drive
+        b.box(x - 0.55, x + 0.55, RAISE, RAISE + 1.0, pod["z0"] - 2.2, pod["z0"] - 1.1, "hedge", bevel=0.4)
+    for k in range(16):
+        x = sx0 + 9 + k * 13.3
+        z = sz1 - 17.0 + (k % 3) * 1.6
+        if pool["x0"] - 6 < x < pool["x1"] + 6:
+            continue
+        b.box(x - 0.7, x + 0.7, RAISE, RAISE + 1.1, z - 0.7, z + 0.7, "hedge", bevel=0.45)
+    x = sx0 + 13
+    while x < sx1 - 4:
+        b.box(x - 0.9, x + 0.9, RAISE + 0.42, RAISE + 0.48, sz1 - 2.3, sz1 - 1.85, "wood")
+        for dx in (-0.75, 0.75):
+            b.box(x + dx - 0.06, x + dx + 0.06, RAISE, RAISE + 0.42, sz1 - 2.3, sz1 - 1.85, "stone", drop_bottom=True)
+        x += 14
 
     # Podium roof garden around the tower: lawn panels framed by hedges, with small trees.
     roof = PODIUM + 0.15

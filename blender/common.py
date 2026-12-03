@@ -92,7 +92,7 @@ def make_materials():
     material("planter_white", "#e6e0d4", 0.6)
     material("fabric", "#ece7dd", 0.95)
     material("wood", "#8a6142", 0.6)
-    material("asphalt", "#3d3e40", 0.9)
+    material("asphalt", "#55575a", 0.9)  # weathered asphalt, about 10% reflectance
     material("pool_tile", "#6fb9bd", 0.3)
     material("lamp", "#fff2dc", 0.4, emit=("#ffd29a", 0.0, 70.0))
     material("crown_glow", "#3b3530", 0.6, emit=("#ffcf96", 0.0, 2.5))

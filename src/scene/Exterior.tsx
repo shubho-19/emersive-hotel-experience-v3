@@ -338,8 +338,8 @@ export function Trees() {
 const scale = new Vector3();
 
 /** Each canopy a slightly different green, from fresh yellow-green to deep olive, so no two trees match. */
-const FRESH = new Color(1.12, 1.1, 0.82);
-const DEEP = new Color(0.78, 0.86, 0.74);
+const FRESH = new Color(0.95, 1.1, 0.86);
+const DEEP = new Color(0.74, 0.86, 0.76);
 const tintOf = new Color();
 
 function TreeInstances({ geometry, material, rows, tint }: { geometry: BufferGeometry; material: Material; rows: TreeRow[]; tint: boolean }) {

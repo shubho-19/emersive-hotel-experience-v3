@@ -154,8 +154,9 @@ const backdropMaterial = new ShaderMaterial({
     uniform float uDay;
     varying vec2 vUv;
     void main() {
-      // The Blender panorama runs the other way round from three's sphere UVs: u = 0.25 - u.
-      vec2 uv = vec2(fract(0.25 - vUv.x), vUv.y);
+      // The Blender panorama runs the other way round from three's sphere UVs: u = 0.25 - u. No fract():
+      // the texture repeats, and a wrapped coordinate jumps, which samples the blurriest mip along a seam line.
+      vec2 uv = vec2(0.25 - vUv.x, vUv.y);
       vec4 g = texture2D(uGolden, uv);
       vec4 n = texture2D(uNight, uv);
       gl_FragColor = mix(n, g, uDay);

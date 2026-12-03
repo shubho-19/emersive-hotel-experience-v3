@@ -127,6 +127,8 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
 - **Walking** (`src/scene/room/walk.ts`, `RoomCameraRig.tsx`): W A S D and the arrow keys walk at standing height with inertia while the focused room view has the keys; hold-to-walk buttons serve touch. camera-controls stays the only controller. Collisions use the floor-plan geometry in `PLAN` (`src/scene/room/layout.ts`), the same data the navigator draws. Reset returns to the current stop.
 - **Room pane:** radio cards with the room number first, the selected room and Enter pinned at the foot, one demo note. On narrow screens the panel is a bottom sheet over a full-screen scene that folds down to its heading and main action. Clicking the selected room on the tower enters it.
 - **Blender:** bevel faces now take their box's material (they took the first material, which put parquet on pillows and trim).
+- **No coplanar surfaces:** the build scripts keep overlapping surfaces apart: lawn strips stop at the drive, kerbs and boat decks stand proud, piers and bridge decks butt rather than overlap, and wing returns use the neighbouring end wall. The arrival drive is laid in stone setts, and asphalt is a weathered grey (about 10% reflectance).
+- **Room and balcony:** linen drapes stack either side of the doors, every balcony has a glass balustrade (instanced in `FacadeWindows.tsx`), and the balcony stop stands just outside the doors so the rail frames the view. The skyline panorama samples without `fract()`, which had drawn a seam line.
 
 ### Experience, motion, performance, and access
 

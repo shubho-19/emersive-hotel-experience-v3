@@ -17,7 +17,8 @@ export const VIEWPOINTS: Record<RoomView, Viewpoint> = {
   bathroom: { position: [-0.45, 1.6, -5.25], lookAt: [-1.9, 1.15, -7.6] },
   bedroom: { position: [1.7, 1.6, -5.0], lookAt: [-1.4, 1.0, -1.6] },
   lounge: { position: [0.9, 1.55, -2.7], lookAt: [-0.9, 1.15, 1.5] },
-  balcony: { position: [0.4, 1.65, 1.9], lookAt: [5, -2.5, 30] },
+  // Just out through the doors, so the rail, planter and bistro table frame the view.
+  balcony: { position: [-0.2, 1.62, 0.75], lookAt: [2.5, -7.5, 30] },
 };
 
 /**
