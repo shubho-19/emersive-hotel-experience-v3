@@ -8,34 +8,44 @@ import {
   Matrix4,
   Mesh,
   MeshStandardMaterial,
+  MixOperation,
+  SRGBColorSpace,
+  Vector3,
+  type BufferGeometry,
   type InstancedMesh,
   type Material,
+  type MeshBasicMaterial,
   type Object3D,
+  type Texture,
 } from 'three';
 import { BAYS, type Bay } from '../data/building';
 import lightmaps from '../data/exterior-lightmaps.json';
+import treePlacements from '../data/trees.json';
 import { lowDetail } from '../lib/webgl';
 import { PATTERN, bakedMaterial, prepareLightmap, type LightmapPair, type Pattern } from './baked';
 import { eased } from './daylight';
+import { reflectionUsers } from './reflections';
 import { poolWaterMaterial } from './Water';
 
 /**
- * The hotel exterior built and lit in Blender (blender/build_exterior.py): the unique site geometry
- * and one balcony-bay module instanced across both façades and the wings. Light comes from two
- * baked maps per surface (golden hour and night), so nothing here is lit at runtime except glass.
+ * Everything built and lit in Blender (blender/build_exterior.py): the hotel site, one balcony-bay module
+ * instanced across the façades, the surrounding city, and three tree types. Light comes from two baked
+ * maps per surface (golden hour and night); only glass, water and foliage are lit at runtime.
  */
 const BASE = import.meta.env.BASE_URL;
 const MODEL = `${BASE}models/exterior.glb`;
+const FOLIAGE = `${BASE}textures/foliage.webp`;
 const low = lowDetail();
-const siteSize = lightmaps.sizes.site[low ? 1 : 0];
-const moduleSize = lightmaps.sizes.module[low ? 1 : 0];
+const size = (kind: keyof typeof lightmaps.sizes) => lightmaps.sizes[kind][low ? 1 : 0];
 const LIGHTMAPS = [
-  `site_golden_${siteSize}`,
-  `site_night_${siteSize}`,
-  `module_river_golden_${moduleSize}`,
-  `module_river_night_${moduleSize}`,
-  `module_city_golden_${moduleSize}`,
-  `module_city_night_${moduleSize}`,
+  `site_golden_${size('site')}`,
+  `site_night_${size('site')}`,
+  `module_river_golden_${size('module')}`,
+  `module_river_night_${size('module')}`,
+  `module_city_golden_${size('module')}`,
+  `module_city_night_${size('module')}`,
+  `city_golden_${size('city')}`,
+  `city_night_${size('city')}`,
 ].map((name) => `${BASE}lightmaps/${name}.webp`);
 
 /** Warm light from lamp heads and the louvred crown, added at night on top of their baked light. */
@@ -43,29 +53,37 @@ const GLOW: Record<string, Color> = {
   lamp: new Color('#ffcf94').multiplyScalar(2.2),
   crown_glow: new Color('#ffbf7a').multiplyScalar(0.9),
 };
-const DOUBLE_SIDED = new Set(['palm']);
 
-export function preloadExterior() {
-  useGLTF.preload(MODEL);
-  useTexture.preload(LIGHTMAPS);
-}
+const PATTERNS: Record<string, Pattern> = {
+  paving: PATTERN.paving,
+  stone: PATTERN.stone,
+  stone_dark: PATTERN.stone,
+  grass: PATTERN.planting,
+  hedge: PATTERN.planting,
+  render_white: PATTERN.render,
+  render_warm: PATTERN.render,
+  glass_city: PATTERN.glass,
+  glass_blue: PATTERN.glass,
+  asphalt: PATTERN.asphalt,
+};
 
 function useExteriorAssets() {
   const { nodes } = useGLTF(MODEL) as unknown as { nodes: Record<string, Object3D> };
   const textures = useTexture(LIGHTMAPS);
   const pairs = useMemo(() => {
-    const [sg, sn, rg, rn, cg, cn] = textures.map(prepareLightmap);
+    const [sg, sn, rg, rn, cg, cn, dg, dn] = textures.map((t) => prepareLightmap(t));
     const s = lightmaps.scales;
-    const pair = (golden = sg!, night = sn!, gs = s.site_golden, ns = s.site_night): LightmapPair => ({
+    const pair = (golden: Texture, night: Texture, goldenScale: number, nightScale: number): LightmapPair => ({
       golden,
       night,
-      goldenScale: gs,
-      nightScale: ns,
+      goldenScale,
+      nightScale,
     });
     return {
-      site: pair(),
-      river: pair(rg, rn, s.module_river_golden, s.module_river_night),
-      city: pair(cg, cn, s.module_city_golden, s.module_city_night),
+      site: pair(sg!, sn!, s.site_golden, s.site_night),
+      river: pair(rg!, rn!, s.module_river_golden, s.module_river_night),
+      city: pair(cg!, cn!, s.module_city_golden, s.module_city_night),
+      district: pair(dg!, dn!, s.city_golden, s.city_night),
     };
   }, [textures]);
   return { nodes, pairs };
@@ -76,7 +94,7 @@ function useExteriorAssets() {
  * Blender mesh arrives as a group of single-material meshes, and meshopt quantisation moves each
  * mesh's scale and offset onto its node; instancing needs them in the vertices instead.
  */
-function meshesOf(node: Object3D | undefined): Mesh[] {
+export function meshesOf(node: Object3D | undefined): Mesh[] {
   const out: Mesh[] = [];
   node?.updateWorldMatrix(true, true);
   node?.traverse((o) => {
@@ -98,51 +116,56 @@ function meshesOf(node: Object3D | undefined): Mesh[] {
 const materialName = (mesh: Mesh) => (mesh.material as Material).name;
 const albedo = (mesh: Mesh) => (mesh.material as MeshStandardMaterial).color.clone();
 
-const PATTERNS: Record<string, Pattern> = {
-  paving: PATTERN.paving,
-  stone: PATTERN.stone,
-  stone_dark: PATTERN.stone,
-  grass: PATTERN.planting,
-  hedge: PATTERN.planting,
-  canopy: PATTERN.planting,
-};
-
-function baked(mesh: Mesh, pair: LightmapPair) {
+/** Baked material for a glTF mesh (shader-lit when it has no lightmap); window patterns also reflect the scene probe. */
+function baked(mesh: Mesh, pair: LightmapPair | null): MeshBasicMaterial {
   const name = materialName(mesh);
-  const material = bakedMaterial(albedo(mesh), pair, GLOW[name], PATTERNS[name]);
-  if (DOUBLE_SIDED.has(name)) material.side = DoubleSide;
+  const pattern = PATTERNS[name];
+  const material = bakedMaterial(albedo(mesh), pair, GLOW[name], pattern);
+  if (pattern === PATTERN.render || pattern === PATTERN.glass) {
+    material.combine = MixOperation;
+    material.reflectivity = 1;
+    const use = (texture: Texture) => {
+      material.envMap = texture;
+      material.needsUpdate = true;
+    };
+    reflectionUsers.add(use);
+    material.addEventListener('dispose', () => reflectionUsers.delete(use));
+  }
   return material;
 }
 
-/** Reflective glass with a warm interior glow at night, for the lobby glazing. */
-function lobbyGlass(): MeshStandardMaterial {
-  return new MeshStandardMaterial({ color: '#8d959e', metalness: 1, roughness: 0.08, envMapIntensity: 0.9 });
+function useBakedParts(node: Object3D | undefined, pair: LightmapPair | null) {
+  const parts = useMemo(() => meshesOf(node).map((mesh) => ({ geometry: mesh.geometry, material: baked(mesh, pair) })), [node, pair]);
+  useEffect(
+    () => () =>
+      parts.forEach((p) => {
+        p.material.dispose();
+        p.geometry.dispose();
+      }),
+    [parts],
+  );
+  return parts;
 }
 
 /**
- * Podium, wings' solid parts, tower ends and crown, river terrace, pool and landscape.
+ * Podium, wings' solid parts, tower ends and crown, river terrace and pool.
  * Shown from both the tower view and the room's balcony.
  */
 export function Site() {
   const { nodes, pairs } = useExteriorAssets();
-  const glass = useMemo(lobbyGlass, []);
+  const parts = useBakedParts(nodes.site, pairs.site);
+  const glass = useMemo(
+    () => new MeshStandardMaterial({ color: '#8d959e', metalness: 1, roughness: 0.08, envMapIntensity: 0.9 }),
+    [],
+  );
   const pool = useMemo(poolWaterMaterial, []);
-
-  const parts = useMemo(() => {
-    const site = meshesOf(nodes.site).map((mesh) => ({ geometry: mesh.geometry, material: baked(mesh, pairs.site) }));
-    return { site, glass: meshesOf(nodes.site_glass), water: meshesOf(nodes.pool_water) };
-  }, [nodes, pairs]);
-
+  const extras = useMemo(() => ({ glass: meshesOf(nodes.site_glass), water: meshesOf(nodes.pool_water) }), [nodes]);
   useEffect(
     () => () => {
-      parts.site.forEach((p) => {
-        p.material.dispose();
-        p.geometry.dispose();
-      });
       glass.dispose();
       pool.dispose();
     },
-    [parts, glass, pool],
+    [glass, pool],
   );
 
   // Lobby glass glows warm after dark.
@@ -153,14 +176,44 @@ export function Site() {
 
   return (
     <group name="hotel-site" raycast={() => null}>
-      {parts.site.map((p, i) => (
+      {parts.map((p, i) => (
         <mesh key={i} geometry={p.geometry} material={p.material} raycast={() => null} />
       ))}
-      {parts.glass.map((m, i) => (
+      {extras.glass.map((m, i) => (
         <mesh key={`g${i}`} geometry={m.geometry} material={glass} raycast={() => null} />
       ))}
-      {parts.water.map((m, i) => (
+      {extras.water.map((m, i) => (
         <mesh key={`w${i}`} geometry={m.geometry} material={pool} raycast={() => null} />
+      ))}
+    </group>
+  );
+}
+
+/** The neighbourhood within about 800 m: streets, buildings, riverbanks, marina, cars and boats. */
+export function City() {
+  const { nodes, pairs } = useExteriorAssets();
+  const parts = useBakedParts(nodes.city, pairs.district);
+  const buildings = useBakedParts(nodes.city_buildings, null);
+  // Cars, markings, lamps, railings and boats keep their Blender materials and are lit live.
+  const details = useMemo(() => meshesOf(nodes.city_detail), [nodes]);
+  useEffect(() => () => details.forEach((m) => m.geometry.dispose()), [details]);
+  useFrame(() => {
+    const lamp = details.find((m) => materialName(m) === 'lamp')?.material as MeshStandardMaterial | undefined;
+    if (lamp) {
+      lamp.emissive.set('#ffcf94');
+      lamp.emissiveIntensity = 3 * (1 - eased());
+    }
+  });
+  return (
+    <group raycast={() => null}>
+      {parts.map((p, i) => (
+        <mesh key={i} geometry={p.geometry} material={p.material} raycast={() => null} />
+      ))}
+      {buildings.map((p, i) => (
+        <mesh key={`b${i}`} geometry={p.geometry} material={p.material} raycast={() => null} />
+      ))}
+      {details.map((m, i) => (
+        <mesh key={`d${i}`} geometry={m.geometry} material={m.material} raycast={() => null} />
       ))}
     </group>
   );
@@ -180,39 +233,112 @@ function writeBays(mesh: InstancedMesh, bays: readonly Bay[]) {
 /** Every balcony bay of the tower and wings: the module's few parts, instanced once per façade. */
 export function TowerBays() {
   const { nodes, pairs } = useExteriorAssets();
-  const faces = useMemo(() => {
-    const parts = meshesOf(nodes.module);
-    return (['river', 'city'] as const).map((face) => ({
-      face,
-      bays: BAYS.filter((b) => b.face === face),
-      parts: parts.map((mesh) => ({ geometry: mesh.geometry, material: baked(mesh, pairs[face]) })),
-    }));
-  }, [nodes, pairs]);
-
-  useEffect(
-    () => () =>
-      faces.forEach((f) =>
-        f.parts.forEach((p) => {
-          p.material.dispose();
-          p.geometry.dispose();
-        }),
-      ),
-    [faces],
+  const river = useBakedParts(nodes.module, pairs.river);
+  const city = useBakedParts(nodes.module, pairs.city);
+  const faces = useMemo(
+    () => [
+      { face: 'river', parts: river, bays: BAYS.filter((b) => b.face === 'river') },
+      { face: 'city', parts: city, bays: BAYS.filter((b) => b.face === 'city') },
+    ],
+    [river, city],
   );
-
   return (
     <>
-      {faces.map((f) =>
-        f.parts.map((p, i) => <BayInstances key={`${f.face}${i}`} {...p} bays={f.bays} />),
-      )}
+      {faces.map((f) => f.parts.map((p, i) => <BayInstances key={`${f.face}${i}`} {...p} bays={f.bays} />))}
     </>
   );
 }
 
-function BayInstances({ geometry, material, bays }: { geometry: Mesh['geometry']; material: Material; bays: readonly Bay[] }) {
+function BayInstances({ geometry, material, bays }: { geometry: BufferGeometry; material: Material; bays: readonly Bay[] }) {
   const ref = useRef<InstancedMesh>(null);
   useLayoutEffect(() => {
     if (ref.current) writeBays(ref.current, bays);
   }, [bays]);
   return <instancedMesh ref={ref} args={[geometry, material, bays.length]} raycast={() => null} />;
+}
+
+type TreeRow = [kind: string, x: number, y: number, z: number, yaw: number, scale: number];
+/** Small screens draw only the trees near the hotel; beyond that the haze hides the difference. */
+const TREE_RANGE = low ? 450 : Infinity;
+
+/**
+ * Leaf cards lit as one soft volume: normals point out from the canopy centre, and leaves low and deep
+ * in the canopy are darkened, which reads as self-shadowing without baking each instance.
+ */
+function shapeCanopy(geometry: BufferGeometry) {
+  geometry.computeBoundingBox();
+  const box = geometry.boundingBox!;
+  const centre = box.getCenter(new Vector3());
+  const half = box.getSize(new Vector3()).multiplyScalar(0.5);
+  const pos = geometry.getAttribute('position');
+  const normals = new Float32Array(pos.count * 3);
+  const colours = new Float32Array(pos.count * 3);
+  const v = new Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).sub(centre);
+    const depth = Math.min(1, Math.hypot(v.x / half.x, v.y / half.y, v.z / half.z));
+    const height = (v.y / half.y + 1) / 2;
+    const shade = 0.35 + 0.4 * depth + 0.3 * height;
+    v.y += half.y * 0.4; // bias normals upward: the sky lights the top of a canopy
+    v.normalize().toArray(normals, i * 3);
+    colours.fill(Math.min(1, shade), i * 3, i * 3 + 3);
+  }
+  geometry.setAttribute('normal', new BufferAttribute(normals, 3));
+  geometry.setAttribute('color', new BufferAttribute(colours, 3));
+}
+
+/** Rain trees, street trees and palms from the Blender build, one instanced draw per part. */
+export function Trees() {
+  const { nodes } = useExteriorAssets();
+  const foliage = useTexture(FOLIAGE);
+  const groups = useMemo(() => {
+    foliage.flipY = false;
+    foliage.colorSpace = SRGBColorSpace;
+    foliage.needsUpdate = true;
+    // The generated leaf texture is authored dark; lift it so canopies read as sunlit foliage, not silhouettes.
+    const leaves = new MeshStandardMaterial({ map: foliage, color: new Color(1.7, 1.75, 1.5), alphaTest: 0.45, side: DoubleSide, vertexColors: true, roughness: 0.9 });
+    const bark = new MeshStandardMaterial({ color: '#5e4d3e', roughness: 0.95 });
+    const rows = (treePlacements as TreeRow[]).filter(([, x, , z]) => Math.hypot(x, z) < TREE_RANGE);
+    const groups = ['tree_rain', 'tree_slim', 'palm'].map((kind) => {
+      const parts = meshesOf(nodes[kind]).map((mesh) => {
+        const isLeaf = materialName(mesh) !== 'bark';
+        if (isLeaf) shapeCanopy(mesh.geometry);
+        return { geometry: mesh.geometry, material: isLeaf ? leaves : bark };
+      });
+      return { kind, parts, rows: rows.filter((r) => r[0] === kind) };
+    });
+    return { groups, materials: [leaves, bark] };
+  }, [nodes, foliage]);
+
+  useEffect(
+    () => () => {
+      groups.materials.forEach((m) => m.dispose());
+      groups.groups.forEach((g) => g.parts.forEach((p) => p.geometry.dispose()));
+    },
+    [groups],
+  );
+
+  return (
+    <>
+      {groups.groups.map((g) =>
+        g.parts.map((p, i) => <TreeInstances key={`${g.kind}${i}`} geometry={p.geometry} material={p.material} rows={g.rows} />),
+      )}
+    </>
+  );
+}
+
+const scale = new Vector3();
+
+function TreeInstances({ geometry, material, rows }: { geometry: BufferGeometry; material: Material; rows: TreeRow[] }) {
+  const ref = useRef<InstancedMesh>(null);
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    rows.forEach(([, x, y, z, yaw, s], i) => {
+      mesh.setMatrixAt(i, matrix.makeRotationY(yaw).scale(scale.setScalar(s)).setPosition(x, y, z));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }, [rows]);
+  return <instancedMesh ref={ref} args={[geometry, material, rows.length]} raycast={() => null} />;
 }

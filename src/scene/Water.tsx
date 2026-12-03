@@ -1,15 +1,21 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { Color, ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'three';
+import { Color, Shape, ShapeGeometry, ShaderMaterial, UniformsLib, UniformsUtils, Vector3, type Mesh, type Texture } from 'three';
 import { CANAL, RIVER, SITE } from '../data/building';
 import { ambient } from './ambient';
+import { hiddenFromProbe, reflectionUsers } from './reflections';
+
+/** The far bank bends toward the viewer at both ends, as the river curves around the site. Matches far_bank_z in blender/city.py. */
+const farBankZ = (x: number) => RIVER.farBank - RIVER.bend * (1 - Math.exp(-((x / RIVER.bendSpan) ** 2)));
 
 /**
- * Water without a reflection pass: wave normals from a few travelling sine waves, a reflection of the
- * same sky gradient the dome uses, a sun glint at golden hour, and warm shimmer near the hotel at night.
+ * Water without a reflection pass: wave normals from a few travelling sine waves, reflecting the scene
+ * probe (the real tower and skyline), a sun glint at golden hour, and warm shimmer near the hotel at night.
  * Surroundings writes these uniforms once per time-of-day change.
  */
 export const waterUniforms = {
+  uEnv: { value: null as Texture | null },
+  uEnvAmount: { value: 0 },
   uTime: { value: 0 },
   uNight: { value: 0 },
   uSunDir: { value: new Vector3(-0.75, 0.19, 0.63).normalize() },
@@ -43,6 +49,8 @@ const common = /* glsl */ `
   uniform vec3 uZenith;
   uniform vec3 uDeep;
   uniform vec3 uGlow;
+  uniform samplerCube uEnv;
+  uniform float uEnvAmount;
   varying vec3 vWorld;
 
   float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -56,8 +64,10 @@ const common = /* glsl */ `
     float px = length(fwidth(p));
     return d * (f * a * cos(dot(d, p) * f + uTime * s)) * clamp(1.4 - f * px * 2.5, 0.0, 1.0);
   }
+  // The probe capture where available, the sky gradient before the first capture.
   vec3 skyAt(vec3 r) {
-    return mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
+    vec3 sky = mix(uHorizon, uZenith, smoothstep(0.0, 0.5, r.y));
+    return mix(sky, textureCube(uEnv, r).rgb, uEnvAmount);
   }
 `;
 
@@ -78,7 +88,7 @@ const riverFragment = /* glsl */ `
     vec3 r = reflect(-v, n);
     r.y = abs(r.y);
     float s = max(dot(r, uSunDir), 0.0);
-    vec3 col = mix(uDeep, skyAt(r), fres * 0.85);
+    vec3 col = mix(uDeep, skyAt(r), 0.12 + fres * 0.8);
     col += (1.0 - uNight) * uSunColor * (pow(s, 700.0) * 26.0 + pow(s, 60.0) * 0.5);
     // After dark, broken reflections of the hotel's terrace lights and the far bank.
     float shimmer = pow(noise(vec2(vWorld.x * 0.3, vWorld.z * 2.2 + uTime * 0.7)), 7.0);
@@ -133,26 +143,49 @@ function withSharedUniforms(material: ShaderMaterial): ShaderMaterial {
 
 export const poolWaterMaterial = () => withSharedUniforms(waterMaterial(poolFragment));
 
-/** River and canal surface. The banks and the ground on either side cover its edges. */
+const useReflection = (texture: Texture) => {
+  waterUniforms.uEnv.value = texture;
+  waterUniforms.uEnvAmount.value = 1;
+};
+reflectionUsers.add(useReflection);
+
+/** The river between the near bank and the curved far bank, out to the edge of the panorama. */
+function riverGeometry(): ShapeGeometry {
+  const shape = new Shape();
+  const xs = Array.from({ length: 113 }, (_, i) => -2800 + i * 50);
+  shape.moveTo(-2800, -(RIVER.bank - 2)); // shape y is world -z once rotated flat
+  shape.lineTo(2800, -(RIVER.bank - 2));
+  for (const x of [...xs].reverse()) shape.lineTo(x, -(farBankZ(x) + 2));
+  return new ShapeGeometry(shape);
+}
+
+/** River and canal surface. Quay walls and embankments cover its edges. */
 export function River() {
   const material = useMemo(() => withSharedUniforms(waterMaterial(riverFragment)), []);
-  useEffect(() => () => material.dispose(), [material]);
+  const geometry = useMemo(riverGeometry, []);
+  const river = useRef<Mesh>(null);
+  const canal = useRef<Mesh>(null);
+  useEffect(
+    () => () => {
+      material.dispose();
+      geometry.dispose();
+    },
+    [material, geometry],
+  );
+  useLayoutEffect(() => {
+    const meshes = [river.current, canal.current].filter((m): m is Mesh => m !== null);
+    meshes.forEach((m) => hiddenFromProbe.add(m));
+    return () => meshes.forEach((m) => hiddenFromProbe.delete(m));
+  }, []);
   useFrame(() => {
     waterUniforms.uTime.value = ambient.time;
   });
-  const riverDepth = RIVER.farBank - RIVER.bank + 160; // runs under the curved far bank
   const canalLength = 2800;
   return (
     <group raycast={() => null}>
+      <mesh ref={river} geometry={geometry} material={material} position-y={RIVER.level} rotation-x={-Math.PI / 2} raycast={() => null} />
       <mesh
-        material={material}
-        position={[0, RIVER.level, RIVER.bank - 2 + riverDepth / 2]}
-        rotation-x={-Math.PI / 2}
-        raycast={() => null}
-      >
-        <planeGeometry args={[5600, riverDepth]} />
-      </mesh>
-      <mesh
+        ref={canal}
         material={material}
         position={[(CANAL.x0 + CANAL.x1) / 2, RIVER.level, RIVER.bank - canalLength / 2]}
         rotation-x={-Math.PI / 2}

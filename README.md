@@ -8,10 +8,10 @@ A fictional, premium hotel booking experience built with interactive 3D. Visitor
 
 | Journey step | State |
 | --- | --- |
-| 1. Discover the exterior | Done: Blender-built tower with baked golden-hour and night lighting, river terrace and pool, river with boats, avenue traffic, distant skyline, orbit and keyboard controls |
+| 1. Discover the exterior | Done: Blender-built tower and riverside city with baked golden-hour and night lighting, a rendered skyline panorama, leaf-card trees, parked cars and moored boats, reflections of the real scene in water and glass |
 | 2. Select one of three rooms | Done: HTML room list and clickable tower windows, kept in sync |
 | 3. Cinematic walk-in | Done: about 4 s, skippable, cut instantly with reduced motion |
-| 4. Explore room and balcony | Done: room, window and balcony viewpoints, look-around |
+| 4. Explore room and balcony | Done: a Blender-built, baked room from the reference floor plan (entry, bathroom with tub, shower and double vanity, bedroom, lounge, balcony), with room, window and balcony viewpoints and look-around |
 | Short scroll-led introduction | Not started |
 | 5–6. Laptop transition and simulated booking | Not started |
 
@@ -56,7 +56,7 @@ src/
   ui/          semantic HTML panels, room list, view controls, live announcements, static fallback
   lib/         reduced-motion hook, WebGL detection, fade helper
 tests/         Playwright journey tests
-blender/       build_exterior.py and exterior.blend: builds, bakes and exports the exterior (see blender/README.md)
+blender/       build_exterior.py, city.py, vegetation.py, build_room.py and their .blend files: build, bake and export the 3D world (see blender/README.md)
 .claude/       Claude Code project skills (see .claude/skills/INSTALL.md)
 ```
 
@@ -74,7 +74,7 @@ blender/       build_exterior.py and exterior.blend: builds, bakes and exports t
 
 ## Performance
 
-The 3D code loads separately from the initial page, and the room interior (with its 88–143 KB furniture models) loads only when a room is entered, preloading during the approach. Frames render only while something moves. Background motion is capped at 30 fps, and with it paused or reduced, the canvas stops rendering. Repeated tower parts, the city, street lamps and traffic are instanced (the traffic is two draw calls), and the pixel ratio is capped. Haze, clouds and water are drawn in shaders rather than volumetrically or with reflection passes. The exterior is lit by light baked in Blender, so its surfaces need no runtime lights. The 432 KB GLB and its lightmaps total about 1.0 MB on desktop and 0.69 MB on small or low-core devices, which get half-size lightmaps. Measured in development at 1440 × 900: 64 draw calls and about 486k triangles on the exterior. Each balcony bay is one of roughly 620 instances, and that repetition accounts for most of the triangles.
+The 3D code loads separately from the initial page. The room interior (a 0.7 MB GLB and two lightmaps) loads only when a room is entered, preloading during the approach. Frames render only while something moves. Background motion (clouds and water) is capped at 30 fps, and with it paused or reduced, the canvas stops rendering. The tower bays and trees are instanced, and the pixel ratio is capped. Light is baked in Blender for the hotel, city ground and room; city buildings, trees and small details are lit in the shader from the same sun and sky. Water and glass reflect a cube capture of the scene taken once per time of day, never per frame. Measured downloads: exterior about 3.2 MB on desktop (1.2 MB model, 1.3 MB lightmaps, 0.3 MB panoramas, foliage) and 1.9 MB on small or low-core devices, which get half-size lightmaps and fewer distant trees; the room adds about 1.2 MB. Measured in development at 1440 × 900: about 80 draw calls and 660k triangles on the exterior.
 
 ## Deployment
 
@@ -82,7 +82,7 @@ Each push to `main` runs [`.github/workflows/deploy.yml`](.github/workflows/depl
 
 ## Assets and licences
 
-Three CC0 furniture models from Poly Haven are used in the rooms, compressed to meshopt GLBs with WebP textures in `public/models/`. The exterior is modelled and lit by a Blender script ([`blender/README.md`](blender/README.md)). Everything else (city, sky, haze, water, traffic, boats, room shell, bed and sofa) is generated in code. No fonts or sounds. Sources and licences are in [`ASSETS.md`](ASSETS.md).
+Interior textures and the lounge chair and coffee table are CC0 assets from Poly Haven, merged into the baked room model. The exterior, city, trees and room are modelled and lit by Blender scripts ([`blender/README.md`](blender/README.md)); the sky, water and clouds are drawn in shaders. No fonts or sounds. Sources and licences are in [`ASSETS.md`](ASSETS.md).
 
 ## Working with Claude Code
 

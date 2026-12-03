@@ -20,7 +20,12 @@
   "podium": { "x0": -46, "x1": 80, "z0": -32, "z1": 22 },
   "site": { "x0": -110, "x1": 112, "z0": -62, "z1": 78, "raise": 0.15 },
   "pool": { "x0": -34, "x1": 14, "z0": 34, "z1": 50 },
-  "river": { "bank": 78, "farBank": 430, "level": -1.2 },
+  "river": { "bank": 78, "farBank": 430, "level": -1.2, "bend": 180, "bendSpan": 1400 },
   "canal": { "x0": -128, "x1": -110 },
-  "avenue": { "z": -70, "halfWidth": 7 }
+  "avenue": { "z": -70, "halfWidth": 7 },
+  "backdrop": { "latMin": -12, "latMax": 24, "height": 75, "width": 5120, "radius": 2700 },
+  "atmosphere": {
+    "golden": { "horizon": "#d9a585", "fog": 0.0006 },
+    "night": { "horizon": "#2a2834", "fog": 0.0005 }
+  }
 }

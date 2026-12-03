@@ -1,0 +1,386 @@
+"""
+Builds room 2106 (Premium King, river façade, floor 21) in Blender, bakes golden-hour and night lighting,
+and exports it for the web viewer.
+
+Run from the project root (Blender 5.3):
+
+    blender -b --factory-startup -P blender/build_room.py -- [--samples 1024] [--no-bake]
+
+Writes  blender/room.blend             (editable source)
+        blender/build/room.raw.glb     (compressed to public/models/room.glb, see blender/README.md)
+        public/lightmaps/room_{golden,night}_{2048,1024}.webp
+        src/data/room-lightmaps.json
+
+Room-local frame (the web app places it with roomFrame): origin on the glazing line at floor level,
++Z out to the balcony, X along the façade, Y up. Layout follows the reference floor plan, widened to the
+6 m bay: entry and bathroom at the corridor end, bedroom and lounge toward the glazing, balcony outside.
+Textures are Poly Haven CC0 (see ASSETS.md); the lounge chair and coffee table are CC0 models in
+blender/models, merged into the room mesh.
+"""
+
+import json
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from common import *  # noqa: E402,F403
+from build_exterior import build_module  # noqa: E402
+
+W = BW / 2 - FIN / 2  # 2.75: half the clear width between the fins
+D = 9.2  # glazing to corridor wall
+H = FH - SLAB  # 3.1 clear height
+H_LOW = 2.7  # entry and bathroom ceiling, lowered for services
+Z_BATH = -5.6  # bathroom / bedroom partition
+X_ENTRY = 1.2  # bathroom / entry passage partition
+TEX = os.path.join(ROOT, "blender", "textures")
+# Real-world size of one texture repeat, in metres, for the planar texture UVs.
+TEXTURE_SIZE = {"floor_oak": 2.2, "travertine": 2.4, "stone_vanity": 1.2, "walnut": 1.6, "plaster": 2.5,
+                "linen_ivory": 0.5, "linen_charcoal": 0.8, "velvet_taupe": 1.2}
+
+
+def textured(name, rough):
+    """A material whose albedo is one of the prepared CC0 textures; the exporter embeds it in the GLB."""
+    m = material(name, "#ffffff", rough)
+    nt = m.node_tree
+    tex = nt.nodes.new("ShaderNodeTexImage")
+    tex.image = bpy.data.images.load(os.path.join(TEX, f"{name}.webp"))
+    nt.links.new(tex.outputs["Color"], nt.nodes["Principled BSDF"].inputs["Base Color"])
+    nt.nodes.active = nt.nodes["LM"]
+    return m
+
+
+def make_room_materials():
+    for name, rough in (("floor_oak", 0.35), ("travertine", 0.4), ("stone_vanity", 0.2), ("walnut", 0.45), ("plaster", 0.9),
+                        ("linen_ivory", 0.95), ("linen_charcoal", 1.0), ("velvet_taupe", 0.8)):
+        textured(name, rough)
+    material("ceramic", "#f2f0eb", 0.15)
+    material("bath_water", "#9cc3c0", 0.05)
+    material("brass", "#b08d57", 0.3)
+    material("black_glass", "#0b0c0e", 0.1)
+    material("art_a", "#b89a7a", 0.9)
+    material("art_b", "#5e6b70", 0.9)
+    # Self-lit at night (strengths: golden, night); the room's other light comes from lamps below.
+    material("cove", "#fff2dc", 0.5, emit=("#ffd29a", 0.4, 6.0))
+    material("shade", "#f3eadc", 0.9, emit=("#ffcf94", 0.6, 5.0))
+    material("mirror_glow", "#fff2dc", 0.5, emit=("#ffe2bd", 0.5, 4.0))
+    material("glass_clear", "#cfd8dc", 0.02)
+    material("mirror", "#c8ccd0", 0.02)
+
+
+# ---------------------------------------------------------------------------------------------
+# Interior
+# ---------------------------------------------------------------------------------------------
+
+
+def shell(b):
+    # Floors: oak in the bedroom, travertine in the entry and bathroom.
+    b.plane(-W, W, 0, Z_BATH, 0, "floor_oak")
+    b.plane(-W, W, 0, -D, Z_BATH, "travertine")
+    # Walls, with plaster in the bedroom and travertine in the bathroom.
+    b.box(-W - 0.1, -W, 0, H, Z_BATH, 0, "plaster")
+    b.box(W, W + 0.1, 0, H, -D, 0, "plaster")
+    b.box(-W - 0.1, -W, 0, H, -D, Z_BATH, "travertine")
+    b.box(-W, W, 0, H, -D - 0.1, -D, "plaster")
+    b.box(-W, X_ENTRY, 0, H_LOW, -D, -D + 0.02, "travertine")
+    # Ceilings: lowered over the entry and bathroom, with a cove bulkhead around the bedroom.
+    b.box(-W, W, H, H + 0.1, Z_BATH, 0, "plaster")
+    b.box(-W, W, H_LOW, H_LOW + 0.1, -D, Z_BATH, "plaster")
+    b.box(-W, W, H_LOW, H, Z_BATH - 0.15, Z_BATH, "plaster")
+    for x0, x1 in ((-W, -W + 0.35), (W - 0.35, W)):  # bulkheads along both side walls, LED strip on the inner edge
+        b.box(x0, x1, H - 0.25, H, Z_BATH, -0.2, "plaster")
+        edge = x1 if x0 < 0 else x0
+        b.box(edge - 0.01, edge + 0.01, H - 0.27, H - 0.24, Z_BATH + 0.1, -0.3, "cove")
+    # Skirting.
+    b.box(-W, -W + 0.015, 0, 0.08, Z_BATH, 0, "walnut")
+    b.box(W - 0.015, W, 0, 0.08, -D, 0, "walnut")
+
+
+def bathroom(b):
+    # Partitions: bathroom / bedroom with a wide opening framing the tub; bathroom / entry passage.
+    b.box(-W, -1.35, 0, H_LOW, Z_BATH - 0.12, Z_BATH, "travertine")
+    b.box(0.15, X_ENTRY, 0, H_LOW, Z_BATH - 0.12, Z_BATH, "travertine")
+    b.box(-1.35, 0.15, 2.35, H_LOW, Z_BATH - 0.12, Z_BATH, "walnut")
+    b.box(X_ENTRY, X_ENTRY + 0.12, 0, H_LOW, -D, Z_BATH, "travertine")
+    # WC and shower compartments along the corridor wall.
+    b.box(-1.6, -1.5, 0, H_LOW, -D, -7.9, "travertine")
+    b.box(-2.35, -1.95, 0.32, 0.7, -D, -8.62, "ceramic", bevel=0.08)
+    b.box(-2.75, -1.6, 0.9, 1.15, -D, -9.05, "stone_vanity")
+    b.box(-1.5, 0.0, 0, 0.04, -D, -7.9, "stone_vanity")
+    b.cylinder(-0.75, H_LOW - 0.04, -8.55, 0.15, 0.03, "brass", segments=20)
+    b.box(-0.8, -0.7, 1.0, 1.25, -D, -9.17, "brass")
+    # Floating double vanity: dark stone top, walnut drawers, vessel basins, brass taps, backlit mirror.
+    b.box(-W, -2.2, 0.85, 0.9, -7.75, -5.9, "stone_vanity", bevel=0.01)
+    b.box(-W, -2.25, 0.45, 0.85, -7.7, -5.95, "walnut")
+    for z in (-7.25, -6.4):
+        b.cylinder(-2.47, 0.9, z, 0.2, 0.13, "ceramic", r1=0.17, segments=24)
+        b.box(-2.72, -2.62, 0.9, 1.15, z - 0.02, z + 0.02, "brass")
+        b.box(-2.72, -2.55, 1.13, 1.15, z - 0.02, z + 0.02, "brass")
+    b.box(-W, -W + 0.02, 1.05, 2.2, -7.78, -5.87, "mirror_glow")
+    for z in (-7.95, -5.7):
+        b.cylinder(-W + 0.06, 1.55, z, 0.04, 0.3, "brass", segments=10)
+    # Freestanding oval tub, centred on the opening, with a floor-mounted brass filler.
+    tub = Matrix.Translation(B(-0.6, 0, -6.75)) @ Matrix.Diagonal((1.0, 0.47, 1.0, 1))
+    b.cylinder(0, 0, 0, 0.85, 0.6, "ceramic", r1=0.9, segments=40, xf=tub)
+    b.cylinder(0, 0.6, 0, 0.76, 0.005, "bath_water", segments=40, xf=tub)  # filled, as in the reference
+    b.cylinder(0.45, 0, -6.15, 0.025, 1.0, "brass", segments=8)
+    b.box(0.32, 0.47, 0.96, 1.0, -6.17, -6.13, "brass")
+    for x in (-1.9, -1.6, -1.3):  # towel shelf
+        b.box(x - 0.13, x + 0.13, 1.5, 1.52, -D + 0.02, -D + 0.3, "walnut")
+
+
+def entry(b):
+    # Door, frame and handle; full-height wardrobe along the passage.
+    b.box(1.45, 2.45, 0, 2.3, -D + 0.0, -D + 0.05, "walnut")
+    b.box(1.4, 2.5, 2.3, 2.38, -D, -D + 0.07, "walnut")
+    b.box(1.55, 1.58, 1.0, 1.25, -D + 0.05, -D + 0.09, "brass")
+    b.box(2.15, W, 0, H_LOW, -8.9, -6.2, "walnut")
+    for z in (-8.0, -7.1):
+        b.box(2.145, 2.15, 0.1, H_LOW - 0.1, z - 0.004, z + 0.004, "black_glass")
+    b.box(2.12, 2.15, 1.0, 1.4, -8.5, -8.48, "brass")
+
+
+def bedroom(b):
+    # Bed wall: vertical walnut slats behind an upholstered headboard.
+    for k in range(34):
+        z = -4.95 + k * 0.1
+        b.box(-W, -W + 0.04, 0, 2.6, z, z + 0.07, "walnut")
+    b.box(-W + 0.04, -W + 0.16, 0.45, 1.5, -4.2, -2.2, "velvet_taupe", bevel=0.04)
+    # Bed: recessed walnut plinth, mattress, duvet falling over the sides, runner and pillows.
+    b.box(-2.55, -0.45, 0.0, 0.25, -4.1, -2.3, "walnut")
+    b.box(-2.6, -0.4, 0.25, 0.55, -4.2, -2.2, "linen_ivory", bevel=0.06)
+    b.box(-2.0, -0.35, 0.5, 0.6, -4.25, -2.15, "linen_ivory", bevel=0.04)
+    b.box(-1.05, -0.65, 0.48, 0.64, -4.28, -2.12, "linen_charcoal", bevel=0.03)
+    for z in (-3.65, -2.75):
+        b.box(-2.55, -2.25, 0.55, 0.95, z - 0.4, z + 0.4, "linen_ivory", bevel=0.05)
+        b.box(-2.3, -2.12, 0.55, 0.85, z - 0.32, z + 0.32, "linen_charcoal", bevel=0.04)
+    # Nightstands with linen-shaded lamps.
+    for z in (-4.7, -1.7):
+        b.box(-W + 0.05, -2.2, 0.15, 0.55, z - 0.25, z + 0.25, "walnut", bevel=0.01)
+        b.box(-W + 0.05, -2.2, 0.55, 0.57, z - 0.25, z + 0.25, "stone_vanity")
+        b.cylinder(-2.45, 0.57, z, 0.07, 0.35, "brass", r1=0.05, segments=16)
+        b.cylinder(-2.45, 0.9, z, 0.19, 0.28, "shade", r1=0.16, segments=24)
+    # Media console and screen opposite the bed; desk by the window with the laptop for booking.
+    b.box(2.3, W, 0.12, 0.55, -4.4, -2.0, "walnut", bevel=0.01)
+    b.box(2.71, 2.74, 0.95, 1.7, -3.85, -2.55, "black_glass")
+    b.box(2.15, W, 0.73, 0.77, -1.65, -0.35, "walnut", bevel=0.01)
+    for z in (-1.6, -0.4):
+        b.box(2.18, 2.22, 0, 0.73, z - 0.02, z + 0.02, "brass")
+    b.box(2.32, 2.58, 0.77, 0.785, -1.17, -0.83, "black_glass")
+    b.box(2.56, 2.58, 0.785, 1.0, -1.17, -0.83, "black_glass")
+    b.cylinder(2.45, 0.77, -0.6, 0.06, 0.02, "brass", segments=12)
+    b.cylinder(2.45, 0.79, -0.6, 0.015, 0.35, "brass", segments=6)
+    b.cylinder(2.45, 1.14, -0.6, 0.11, 0.14, "shade", r1=0.08, segments=16)
+    # Framed print above the console.
+    b.box(2.72, W, 1.9, 2.55, -3.6, -2.8, "walnut")
+    b.box(2.71, 2.72, 1.95, 2.5, -3.55, -2.85, "art_a")
+    b.box(2.705, 2.71, 2.05, 2.3, -3.4, -3.05, "art_b")
+    # Daybed along the glazing and a linen rug under the bed.
+    b.box(-2.6, -0.95, 0.0, 0.3, -1.05, -0.3, "walnut", bevel=0.01)
+    b.box(-2.6, -0.95, 0.3, 0.44, -1.05, -0.3, "velvet_taupe", bevel=0.05)
+    for x in (-2.3, -1.9):
+        b.box(x - 0.18, x + 0.18, 0.44, 0.8, -1.02, -0.88, "linen_charcoal", bevel=0.04)
+    b.box(-1.95, 1.75, 0.0, 0.012, -4.7, -1.4, "linen_charcoal")
+    # Sheer curtains, pleated, either side of the glazing, on a ceiling track.
+    for x0 in (-W + 0.05, W - 0.75):
+        for k in range(9):
+            x = x0 + k * 0.08
+            b.box(x, x + 0.05, 0.02, H - 0.05, -0.22 + 0.03 * (k % 2), -0.2 + 0.03 * (k % 2), "linen_ivory")
+    b.box(-W, W, H - 0.05, H, -0.25, -0.17, "brass")
+
+
+def balcony(b):
+    """Bistro table, two chairs and a lounger beside the bay's planter (the planter is part of the façade module)."""
+    b.cylinder(-1.45, 0, 1.2, 0.03, 0.72, "brass", segments=8)
+    b.cylinder(-1.45, 0.7, 1.2, 0.32, 0.03, "stone_vanity", segments=28)
+    for x, yaw in ((-2.15, 0.35), (-0.75, -0.35)):
+        xf = T(x, 0, 1.25, yaw)
+        b.box(-0.27, 0.27, 0.0, 0.42, -0.25, 0.25, "walnut", xf=xf, bevel=0.03)
+        b.box(-0.25, 0.25, 0.42, 0.5, -0.23, 0.23, "linen_ivory", xf=xf, bevel=0.03)
+        b.box(-0.25, 0.25, 0.5, 0.85, -0.25, -0.18, "linen_ivory", xf=xf, bevel=0.03)
+    b.box(0.15, 0.85, 0.0, 0.3, 0.3, 2.1, "walnut", bevel=0.02)
+    b.box(0.17, 0.83, 0.3, 0.38, 0.32, 2.08, "linen_ivory", bevel=0.03)
+    back = Matrix.Translation(B(0.5, 0.36, 1.85)) @ Matrix.Rotation(-0.7, 4, "X")
+    b.box(-0.33, 0.33, 0, 0.08, 0, 0.6, "linen_ivory", xf=back, bevel=0.03)
+
+
+def glass(g):
+    """Not baked: glazing with its sliding doors, the shower screen and the vanity mirror."""
+    g.box(-W, W, 0.05, H - 0.15, -0.03, -0.02, "glass_clear")
+    g.box(-0.02, 0.0, 0.04, 2.2, -D, -7.9, "glass_clear")
+    g.box(-1.5, -0.7, 0.04, 2.2, -7.92, -7.9, "glass_clear")
+    g.box(-W + 0.02, -W + 0.03, 1.1, 2.15, -7.73, -5.92, "mirror")
+
+
+def import_furniture(name, width, at, yaw, col):
+    """Imports one of the CC0 furniture GLBs, scaled to a real-world width and stood on the floor."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(ROOT, "blender", "models", f"{name}.glb"))
+    objs = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
+    for o in objs:
+        o.data.transform(o.matrix_world)
+        o.parent = None
+        o.matrix_world = Matrix.Identity(4)
+        if o.data.uv_layers:
+            o.data.uv_layers[0].name = "UVMap"
+    lo = Vector((min(v.co.x for o in objs for v in o.data.vertices), min(v.co.y for o in objs for v in o.data.vertices), min(v.co.z for o in objs for v in o.data.vertices)))
+    hi = Vector((max(v.co.x for o in objs for v in o.data.vertices), max(v.co.y for o in objs for v in o.data.vertices), max(v.co.z for o in objs for v in o.data.vertices)))
+    k = width / (hi.x - lo.x)
+    centre = Matrix.Translation(-Vector(((lo.x + hi.x) / 2, (lo.y + hi.y) / 2, lo.z)))
+    place = T(*at, yaw) @ Matrix.Scale(k, 4) @ centre
+    for o in objs:
+        o.data.transform(place)
+        for m in o.data.materials:  # every material needs a bake target node
+            if m and "LM" not in m.node_tree.nodes:
+                node = m.node_tree.nodes.new("ShaderNodeTexImage")
+                node.name = "LM"
+                MATERIALS[m.name] = m
+    for o in list(bpy.data.objects):  # drop the importer's empties
+        if o not in before and o.type != "MESH":
+            bpy.data.objects.remove(o)
+    return objs
+
+
+def planar_uvs(obj):
+    """Texture UVs projected along each face's dominant axis, scaled to each texture's real size."""
+    mesh = obj.data
+    if "UVMap" not in mesh.uv_layers:
+        mesh.uv_layers.new(name="UVMap")
+    uv = mesh.uv_layers["UVMap"].data
+    for poly in mesh.polygons:
+        name = mesh.materials[poly.material_index].name
+        size = TEXTURE_SIZE.get(name)
+        if size is None:
+            continue
+        n = poly.normal
+        ax = (0, 1) if abs(n.z) >= max(abs(n.x), abs(n.y)) else ((1, 2) if abs(n.x) >= abs(n.y) else (0, 2))
+        for li in poly.loop_indices:
+            co = mesh.vertices[mesh.loops[li].vertex_index].co
+            uv[li].uv = (co[ax[0]] / size, co[ax[1]] / size)
+
+
+def add_lights(col):
+    """Lamps for the bake: ceiling downlights, bedside and desk lamps. Energies per state in LIGHTS."""
+    warm = srgb_to_linear("#ffc98c")
+    spots = [(x, H - 0.02, z) for x in (-1.0, 1.4) for z in (-4.6, -2.6, -0.9)] + [(1.7, H_LOW - 0.02, -7.6), (1.7, H_LOW - 0.02, -6.2),
+             (-0.6, H_LOW - 0.02, -6.75), (-2.3, H_LOW - 0.02, -6.8), (-2.1, H_LOW - 0.02, -8.5), (-0.75, H_LOW - 0.02, -8.55)]
+    lights = []
+    for p in spots:
+        d = bpy.data.lights.new("downlight", "SPOT")
+        d.spot_size = math.radians(80)
+        d.spot_blend = 0.6
+        d.shadow_soft_size = 0.05
+        d.color = warm
+        o = bpy.data.objects.new("downlight", d)
+        o.location = B(*p)  # spot lights point down their local -Z, which is already down
+        col.objects.link(o)
+        lights.append(("spot", d))
+    for p in ((-2.45, 1.0, -4.7), (-2.45, 1.0, -1.7), (2.45, 1.16, -0.6)):
+        d = bpy.data.lights.new("lamp", "POINT")
+        d.shadow_soft_size = 0.12
+        d.color = warm
+        o = bpy.data.objects.new("lamp", d)
+        o.location = B(*p)
+        col.objects.link(o)
+        lights.append(("lamp", d))
+    return lights
+
+
+# Watts per light: at golden hour the lamps are on softly, as a hotel room would be; at night the room is lit by them.
+LIGHTS = {"golden": {"spot": 14.0, "lamp": 16.0}, "night": {"spot": 45.0, "lamp": 22.0}}
+
+
+def context(module, interior, col):
+    """The façade around the room for the bake: its own bay (balcony, slab, fins) and the bays beside, above and below."""
+    for dx in (-BW, 0.0, BW):
+        for dy in (-FH, 0.0, FH):
+            o = bpy.data.objects.new("bay", module.data)
+            o.matrix_world = T(dx, dy, 0.0)
+            col.objects.link(o)
+            if dx or dy:  # neighbours have a dim room behind their glass; this room is the real interior
+                i = bpy.data.objects.new("bay_interior", interior.data)
+                i.matrix_world = T(dx, dy, 0.0)
+                col.objects.link(i)
+    module.hide_render = interior.hide_render = True
+
+
+def main():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    make_materials()
+    make_room_materials()
+    scene = bpy.context.scene
+    col = scene.collection
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = SAMPLES
+    scene.cycles.use_denoising = False
+    enable_gpu()
+
+    b = Builder("room")
+    shell(b)
+    bathroom(b)
+    entry(b)
+    bedroom(b)
+    balcony(b)
+    room = b.build(col)
+    g = Builder("room_glass")
+    glass(g)
+    glass_obj = g.build(col)
+    glass_obj.hide_render = True
+
+    # The CC0 lounge chair and coffee table join the room mesh so they share its lighting.
+    pieces = import_furniture("mid_century_lounge_chair", 0.85, (0.75, 0, -1.35), -2.6, col)
+    pieces += import_furniture("coffee_table_round_01", 0.7, (-0.15, 0, -0.95), 0.0, col)
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in pieces + [room]:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = room
+    bpy.ops.object.join()
+    planar_uvs(room)
+    unwrap(room, 0.003)
+
+    module, interior = build_module(col)
+    context(module, interior, col)
+    lights = add_lights(col)
+    sun_data = bpy.data.lights.new("sun", "SUN")
+    sun_data.angle = math.radians(1.2)
+    sun = bpy.data.objects.new("sun", sun_data)
+    col.objects.link(sun)
+
+    scales = {}
+    if BAKE:
+        for state in STATES:
+            apply_state(state, sun)
+            for kind, light in lights:
+                light.energy = LIGHTS[state][kind]
+            scales[f"room_{state}"] = bake(room, 2048, f"room_{state}", state)
+        with open(os.path.join(ROOT, "src", "data", "room-lightmaps.json"), "w", encoding="utf-8") as fh:
+            json.dump({"scales": scales, "sizes": [2048, 1024]}, fh, indent=2)
+
+    # Texture UVs first (TEXCOORD_0), lightmap second (TEXCOORD_1); the exporter follows layer order.
+    room.data.uv_layers.active_index = 0
+    room.data.uv_layers["UVMap"].active_render = True
+    bpy.ops.object.select_all(action="DESELECT")
+    room.select_set(True)
+    glass_obj.select_set(True)
+    os.makedirs(os.path.join(ROOT, "blender", "build"), exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=os.path.join(ROOT, "blender", "build", "room.raw.glb"),
+        export_format="GLB",
+        use_selection=True,
+        export_texcoords=True,
+        export_normals=True,
+        export_materials="EXPORT",
+        export_image_format="WEBP",
+        export_image_quality=82,
+        export_vertex_color="NONE",
+        export_yup=True,
+    )
+    for img in list(bpy.data.images):
+        if img.name.startswith("room_"):
+            bpy.data.images.remove(img)
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "room.blend"), compress=True)
+    print("DONE", scales)
+
+
+if __name__ == "__main__":
+    main()

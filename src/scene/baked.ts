@@ -1,4 +1,4 @@
-import { Color, MeshBasicMaterial, SRGBColorSpace, type Texture } from 'three';
+import { Color, MeshBasicMaterial, SRGBColorSpace, Vector3, type Texture } from 'three';
 
 /**
  * Light baked in Blender (blender/build_exterior.py) for two times of day. Each map stores irradiance
@@ -9,6 +9,14 @@ export const bakedUniforms = {
   uNight: { value: 0 },
   /** Overall exposure for baked surfaces, tuned by eye against the live sky and city. */
   uExposure: { value: 1.0 },
+  /**
+   * Shader-lit surfaces (city buildings) without a lightmap: the same sun and sky as the bake, as irradiance,
+   * so they sit with the baked ground. Golden-hour values; night is a faint sky.
+   */
+  uSunDir: { value: new Vector3(-0.752, 0.191, 0.631) },
+  uSunIrr: { value: new Color(1.25, 0.93, 0.66) },
+  uSkyIrr: { value: new Color(0.26, 0.29, 0.36) },
+  uNightIrr: { value: new Color(0.012, 0.014, 0.022) },
 };
 
 export interface LightmapPair {
@@ -18,17 +26,17 @@ export interface LightmapPair {
   nightScale: number;
 }
 
-/** glTF UV convention; the lightmap UVs are the model's only UV set. */
-export function prepareLightmap(texture: Texture): Texture {
+/** glTF UV convention. The exterior's lightmap UVs are its only set (0); the room's follow its texture UVs (1). */
+export function prepareLightmap(texture: Texture, channel = 0): Texture {
   texture.flipY = false;
-  texture.channel = 0;
+  texture.channel = channel;
   texture.colorSpace = SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
 }
 
 /** Surface detail drawn from world position, so the bake stays small and nothing needs a texture. */
-export const PATTERN = { none: 0, paving: 1, stone: 2, planting: 3 } as const;
+export const PATTERN = { none: 0, paving: 1, stone: 2, planting: 3, render: 4, glass: 5, asphalt: 6 } as const;
 export type Pattern = (typeof PATTERN)[keyof typeof PATTERN];
 
 const patternChunk = /* glsl */ `
@@ -61,10 +69,38 @@ const patternFragment = /* glsl */ `
     q.x += 0.5 * mod(floor(q.y), 2.0);
     float tone = 0.94 + 0.09 * bHash(floor(q)) + 0.05 * (bNoise(p * vec2(0.8, 4.0)) - 0.5);
     diffuseColor.rgb *= tone * (1.0 - 0.16 * joints(q));
-  } else if (uPattern > 2.5) {
+  } else if (uPattern > 2.5 && uPattern < 3.5) {
     // Planting: clumps of light and shade.
     float m = 0.6 * bNoise(vBakedPos.xz * 0.9 + vBakedPos.y * 0.7) + 0.4 * bNoise(vBakedPos.xz * 3.7 - vBakedPos.y);
     diffuseColor.rgb *= 0.7 + 0.6 * m;
+  } else if (uPattern > 5.5) {
+    // Asphalt: worn patches and fine aggregate.
+    diffuseColor.rgb *= (0.88 + 0.22 * bNoise(vBakedPos.xz * 0.35)) * (0.94 + 0.12 * bNoise(vBakedPos.xz * 14.0));
+  } else if (uPattern > 3.5 && abs(vBakedNormal.y) < 0.5) {
+    // City façades, axis-aligned walls only: 3.3 m floors from the kerb.
+    vec2 p = vec2(abs(vBakedNormal.x) > 0.5 ? vBakedPos.z : vBakedPos.x, vBakedPos.y - 0.15);
+    if (uPattern < 4.5) {
+      // Rendered wall with punched windows, 3 m apart.
+      vec2 q = p / vec2(3.0, 3.3);
+      vec2 f = fract(q);
+      vec2 w = fwidth(q);
+      float win = smoothstep(0.2, 0.2 + w.x, f.x) * smoothstep(0.8, 0.8 - w.x, f.x) * smoothstep(0.25, 0.25 + w.y, f.y) * smoothstep(0.86, 0.86 - w.y, f.y);
+      win *= 1.0 - smoothstep(0.25, 0.6, max(w.x, w.y)); // too small to draw: read as plain wall
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.05, 0.06, 0.07), win * 0.92);
+      bakedGloss = win * 0.55;
+      float r = bHash(floor(q) + floor(vBakedPos.xz * 0.02) * 17.0);
+      bakedEmit = win * step(0.8, r) * mix(vec3(1.0, 0.66, 0.36), vec3(0.85, 0.9, 1.0), step(0.96, r)) * (0.08 + 1.2 * (r - 0.8));
+    } else {
+      // Curtain wall: 1.5 m mullions, a spandrel at each slab, rooms lit at random after dark.
+      vec2 q = p / vec2(1.5, 3.3);
+      float frame = joints(q);
+      float spandrel = 1.0 - step(0.16, fract(q.y));
+      float tint = 0.85 + 0.3 * bHash(floor(vec2(q.x / 4.0, q.y)));
+      diffuseColor.rgb *= tint * (1.0 - 0.5 * frame) * (1.0 - 0.35 * spandrel);
+      bakedGloss = (1.0 - frame) * (1.0 - spandrel) * 0.85;
+      float r = bHash(floor(vec2(q.x / 3.0, q.y)) + floor(vBakedPos.xz * 0.02) * 13.0);
+      bakedEmit = (1.0 - frame) * (1.0 - spandrel) * step(0.78, r) * mix(vec3(1.0, 0.7, 0.42), vec3(0.8, 0.88, 1.0), step(0.92, r)) * (0.07 + 1.0 * (r - 0.78));
+    }
   }
 `;
 
@@ -75,20 +111,27 @@ const patternFragment = /* glsl */ `
  */
 export function bakedMaterial(
   albedo: Color,
-  maps: LightmapPair,
+  maps: LightmapPair | null,
   glow?: Color,
   pattern: Pattern = PATTERN.none,
+  /** How much of the reflection probe shows on plain surfaces (polished stone, brass, oiled floors). */
+  gloss = 0,
 ): MeshBasicMaterial {
-  const material = new MeshBasicMaterial({ color: albedo, lightMap: maps.golden });
+  const material = new MeshBasicMaterial({ color: albedo, lightMap: maps?.golden ?? null });
   material.lightMapIntensity = Math.PI; // three divides lightmaps by π for unlit materials
   const glowColour = glow ?? new Color(0, 0, 0);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = bakedUniforms.uNight;
     shader.uniforms.uExposure = bakedUniforms.uExposure;
-    shader.uniforms.uLightMapNight = { value: maps.night };
-    shader.uniforms.uScales = { value: [maps.goldenScale, maps.nightScale] };
+    shader.uniforms.uLightMapNight = { value: maps?.night ?? null };
+    shader.uniforms.uScales = { value: [maps?.goldenScale ?? 1, maps?.nightScale ?? 1] };
+    shader.uniforms.uSunDir = bakedUniforms.uSunDir;
+    shader.uniforms.uSunIrr = bakedUniforms.uSunIrr;
+    shader.uniforms.uSkyIrr = bakedUniforms.uSkyIrr;
+    shader.uniforms.uNightIrr = bakedUniforms.uNightIrr;
     shader.uniforms.uGlow = { value: glowColour };
     shader.uniforms.uPattern = { value: pattern };
+    shader.uniforms.uGloss = { value: gloss };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vBakedPos;\nvarying vec3 vBakedNormal;')
       .replace(
@@ -109,20 +152,40 @@ export function bakedMaterial(
         uniform float uExposure;
         uniform sampler2D uLightMapNight;
         uniform vec2 uScales;
+        uniform vec3 uSunDir;
+        uniform vec3 uSunIrr;
+        uniform vec3 uSkyIrr;
+        uniform vec3 uNightIrr;
         uniform vec3 uGlow;
         uniform float uPattern;
+        uniform float uGloss;
         varying vec3 vBakedPos;
         varying vec3 vBakedNormal;
+        float bakedGloss; // set by the pattern: how much of the reflection probe shows
+        vec3 bakedEmit; // set by the pattern: window light after dark
         ${patternChunk}`,
       )
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${patternFragment}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>\nbakedGloss = uGloss;\nbakedEmit = vec3(0.0);\n${patternFragment}`,
+      )
+      .replace('#include <specularmap_fragment>', '#include <specularmap_fragment>\nspecularStrength = bakedGloss;')
       .replace(
         'vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );',
         `vec3 lmGolden = texture2D( lightMap, vLightMapUv ).rgb * uScales.x;
+        lmGolden = mix(vec3(dot(lmGolden, vec3(0.2126, 0.7152, 0.0722))), lmGolden, 0.6); // golden light saturates pale stone toward salmon
         vec3 lmNight = texture2D( uLightMapNight, vLightMapUv ).rgb * uScales.y;
         vec4 lightMapTexel = vec4( mix( lmGolden, lmNight, uNight ) * uExposure, 1.0 );`,
       )
-      .replace('#include <opaque_fragment>', 'outgoingLight += uGlow * uNight;\n#include <opaque_fragment>');
+      .replace(
+        'reflectedLight.indirectDiffuse += vec3( 1.0 );',
+        `vec3 n = normalize(vBakedNormal);
+        float sky = 0.55 + 0.45 * n.y;
+        float street = mix(0.6, 1.0, smoothstep(0.0, 14.0, vBakedPos.y));
+        vec3 golden = uSunIrr * max(dot(n, uSunDir), 0.0) + uSkyIrr * sky;
+        reflectedLight.indirectDiffuse += mix(golden, uNightIrr * sky, uNight) * street * uExposure;`,
+      )
+      .replace('#include <opaque_fragment>', 'outgoingLight += (uGlow + bakedEmit) * uNight;\n#include <opaque_fragment>');
   };
   // Every baked material compiles to the same program; only uniforms differ.
   material.customProgramCacheKey = () => 'baked-lightmap-pair';

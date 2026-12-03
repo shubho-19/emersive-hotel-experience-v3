@@ -9,3 +9,4 @@ playwright-report/
 .env.*
 blender/build/
 *.blend1
+__pycache__/

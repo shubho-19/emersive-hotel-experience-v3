@@ -4,11 +4,19 @@ Record the source and licence for every external model, texture, font, or sound 
 
 | Asset | Type | Source | Licence | Used in | Added |
 | --- | --- | --- | --- | --- | --- |
-| Mid Century Lounge Chair (`public/models/mid_century_lounge_chair.glb`, 122 KB) | glTF model | [Poly Haven](https://polyhaven.com/a/mid_century_lounge_chair), by Kuutti Siitonen | [CC0 1.0](https://polyhaven.com/license) | Premium King and Executive Suite lounges | 2026-12-02 |
-| Arm Chair 01 (`public/models/ArmChair_01.glb`, 143 KB) | glTF model | [Poly Haven](https://polyhaven.com/a/ArmChair_01), by Kirill Sannikov | [CC0 1.0](https://polyhaven.com/license) | Deluxe King reading corner | 2026-12-02 |
-| Coffee Table Round 01 (`public/models/coffee_table_round_01.glb`, 88 KB) | glTF model | [Poly Haven](https://polyhaven.com/a/coffee_table_round_01), by Ulan Cabanilla | [CC0 1.0](https://polyhaven.com/license) | Lounge tables in all three rooms | 2026-12-02 |
+| Mid Century Lounge Chair (`blender/models/mid_century_lounge_chair.glb`, 122 KB) | glTF model | [Poly Haven](https://polyhaven.com/a/mid_century_lounge_chair), by Kuutti Siitonen | [CC0 1.0](https://polyhaven.com/license) | Room lounge, merged into the baked room model | 2026-12-02 |
+| Coffee Table Round 01 (`blender/models/coffee_table_round_01.glb`, 88 KB) | glTF model | [Poly Haven](https://polyhaven.com/a/coffee_table_round_01), by Ulan Cabanilla | [CC0 1.0](https://polyhaven.com/license) | Room lounge, merged into the baked room model | 2026-12-02 |
 
 | Hotel exterior (`public/models/exterior.glb`, 432 KB) and its lightmaps (`public/lightmaps/*.webp`, 0.6 MB desktop set, 0.26 MB mobile set) | glTF model, baked lightmaps | Made for this project with `blender/build_exterior.py` | Project's own work; nothing imported | Tower, wings, podium, river terrace, pool, landscape | 2026-12-03 |
+
+| Herringbone Parquet (`blender/textures/floor_oak.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/herringbone_parquet), by Jenelle van Heerden and Sergej Majboroda | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedroom floor | 2026-12-03 |
+| Marble 01 (`blender/textures/travertine.webp`, `stone_vanity.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/marble_01), by Rob Tuytel | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bathroom and entry floor and walls, vanity top (darkened) | 2026-12-03 |
+| American Walnut Veneer (`blender/textures/walnut.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/american_walnut_veneer), by Jenelle van Heerden | [CC0 1.0](https://polyhaven.com/license) | Room 2106 joinery and bed wall (warmed) | 2026-12-03 |
+| Beige Wall 001 (`blender/textures/plaster.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/beige_wall_001), by Dimitrios Savva and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 walls and ceiling | 2026-12-03 |
+| Rough Linen (`blender/textures/linen_ivory.webp`, `linen_charcoal.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/rough_linen), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 bedding, curtains, rug (recoloured) | 2026-12-03 |
+| Velour Velvet (`blender/textures/velvet_taupe.webp`) | Texture (diffuse, 1k) | [Poly Haven](https://polyhaven.com/a/velour_velvet), by colormass and Rico Cilliers | [CC0 1.0](https://polyhaven.com/license) | Room 2106 headboard and daybed (recoloured) | 2026-12-03 |
+
+The room textures were downloaded at 1k from the Poly Haven API, then recoloured and resized with ffmpeg (greyscale and tinted for the fabrics, warmed for the walnut, darkened for the vanity stone) and saved as WebP. The Blender room build embeds them in the room model.
 
 ## Stage 1 notes: tower and waterfront (2026-12-03)
 

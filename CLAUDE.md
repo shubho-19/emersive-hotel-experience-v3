@@ -95,7 +95,21 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
 - **Setting:** a river bend in front of the river façade, a canal to the west and one avenue behind the hotel, loosely based on a reference map and left unnamed. The near bank has only a few low villas, and a hazy skyline sits across the river.
   - Water is a shader with no reflection pass.
   - Cars on the avenue and boats on the river are instanced and pause with background motion.
-- **Still to come:** the room interiors are still the Phase 2 procedural rooms. Stage 2 replaces room 2106 with a Blender-built, baked interior.
+
+**Recorded decision (realism Stages 1b and 2, approved 2026-12-03):** realism comes first, judged against the user's reference renders; the 3 MB exterior budget was relaxed, and sizes are reported as measured.
+- **City (`blender/city.py`):**
+  - within 820 m, built in Blender: streets, blocks of varied buildings, riverbanks, a marina and the far bank
+  - beyond 820 m, a Cycles panorama per time of day, hazed to match the fog (`public/backdrop/`)
+  - only the city ground is baked into an atlas; buildings are shader-lit from the same sun and sky, because their thin parts would waste an atlas
+  - cars, markings, lamps, railings and boats are static and lit live; moving traffic and boats were removed, as the user allowed
+- **Trees (`blender/vegetation.py`):** leaf-card rain trees, street trees and palms using a generated foliage texture, instanced from `src/data/trees.json`.
+- **Reflections (`src/scene/reflections.ts`):** one cube capture of the real scene, taken once per time of day. It sits over the river outside and in the middle of the room inside, and feeds the water, glass and polished surfaces.
+- **Room (`blender/build_room.py`):**
+  - room 2106 follows the reference floor plan in the 6 m bay: entry, bathroom (enclosed toilet, glass shower, double vanity, backlit mirror, freestanding tub), bedroom, lounge and balcony
+  - Poly Haven CC0 textures, recorded in `ASSETS.md`; lighting baked for golden hour and night
+  - all three vacant rooms share this interior for now (the lighting is baked for the river façade)
+  - the façade stays mounted inside, so the balcony and the neighbouring bays are the real exterior
+- **Still to come (Stage 3):** the walk-in along the floor-plan path and an HTML floor-plan navigator (entry, bathroom, bedroom, lounge, balcony).
 
 ### Experience, motion, performance, and access
 

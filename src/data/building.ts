@@ -8,18 +8,16 @@ import spec from './building.json';
 export const HOTEL_NAME = 'The Hotel'; // Placeholder until a fictional name is chosen.
 
 export const FLOORS = spec.floors;
-export const FLOOR_HEIGHT = spec.floorHeight;
+const FLOOR_HEIGHT = spec.floorHeight;
 /** Guest floors sit on a double-height lobby podium. */
-export const PODIUM_HEIGHT = spec.podiumHeight;
-export const BAY_WIDTH = spec.bayWidth;
-export const SLAB_THICKNESS = spec.slabThickness;
+const PODIUM_HEIGHT = spec.podiumHeight;
+const BAY_WIDTH = spec.bayWidth;
+const SLAB_THICKNESS = spec.slabThickness;
 export const TOWER_HEIGHT = PODIUM_HEIGHT + FLOORS * FLOOR_HEIGHT;
-export const CROWN_HEIGHT = spec.crownHeight;
 /** Each room's balcony is recessed into a deep limestone frame, between full-height fins. */
 export const BALCONY_DEPTH = spec.balconyDepth;
-export const FRAME_DEPTH = spec.frameDepth;
-export const FIN_WIDTH = spec.finWidth;
-export const RAILING_HEIGHT = spec.railingHeight;
+const FRAME_DEPTH = spec.frameDepth;
+const FIN_WIDTH = spec.finWidth;
 /** Floor-to-ceiling glazing inside each bay, between the fins. */
 export const GLAZING = {
   width: BAY_WIDTH - FIN_WIDTH,
@@ -31,34 +29,29 @@ export const GLAZING = {
  * façade (+Z, rooms 01–06) and six on the city façade (−Z, rooms 07–12). The narrow ends are
  * solid stone. Within a façade rooms are numbered left to right as seen from outside facing it.
  */
-export const FACADES = [
+const FACADES = [
   { name: 'river', bays: spec.baysPerFacade, normal: [0, 0, 1] },
   { name: 'city', bays: spec.baysPerFacade, normal: [0, 0, -1] },
 ] as const;
 
-export const ROOMS_PER_FLOOR = FACADES.reduce((sum, f) => sum + f.bays, 0);
+const ROOMS_PER_FLOOR = FACADES.reduce((sum, f) => sum + f.bays, 0);
 
-/** Tower length along X, and the distance between the two glazing lines along Z. */
-export const WIDTH = spec.baysPerFacade * BAY_WIDTH;
-export const DEPTH = spec.glazingHalfDepth * 2;
-/** Outer face of the limestone frame, beyond the balconies. */
-export const OUTER_HALF_DEPTH = spec.glazingHalfDepth + BALCONY_DEPTH + FRAME_DEPTH;
+/** Distance between the two glazing lines along Z. */
+const DEPTH = spec.glazingHalfDepth * 2;
 
 export const SITE = spec.site;
 export const RIVER = spec.river;
 export const CANAL = spec.canal;
-export const AVENUE = spec.avenue;
-export const POOL = spec.pool;
-export const WINGS = spec.wings;
+const WINGS = spec.wings;
 
-export type Vec3 = readonly [number, number, number];
+type Vec3 = readonly [number, number, number];
 
 /** Height of a guest floor's finished floor level. */
 export function floorBase(floor: number): number {
   return PODIUM_HEIGHT + (floor - 1) * FLOOR_HEIGHT;
 }
 
-export interface RoomSlot {
+interface RoomSlot {
   /** Centre of the room's glazing, on the glazing line. Its balcony extends outward from here. */
   position: Vec3;
   /** Outward façade normal. */
@@ -96,8 +89,6 @@ export function roomSlot(floor: number, roomIndex: number): RoomSlot {
     rotationY: Math.atan2(nx, nz),
   };
 }
-
-export const TOWER_CENTRE: Vec3 = [0, TOWER_HEIGHT / 2, 0];
 
 /** One balcony bay of the façade: the baked module is instanced at each of these. */
 export interface Bay {

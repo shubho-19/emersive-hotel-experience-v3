@@ -8,7 +8,10 @@ import { AmbientClock } from './ambient';
 import { DaylightBlend } from './daylight';
 import { fadeScene } from '../lib/fade';
 import { Surroundings } from './Surroundings';
-import { Site, TowerBays } from './Exterior';
+import { City, Site, TowerBays, Trees } from './Exterior';
+import { RIVER_PROBE, ReflectionProbe } from './reflections';
+import { toWorld } from './room/layout';
+import { getRoom } from '../data/rooms';
 import { FacadeWindows } from './FacadeWindows';
 import { VacantRooms } from './VacantRooms';
 import { CameraRig } from './CameraRig';
@@ -29,6 +32,9 @@ export default function SceneCanvas() {
 
   const scene = sceneFor(state.stage);
   const reducedMotion = useReducedMotion();
+  const roomId = scene === 'room' ? state.selectedRoomId : null;
+  // Reflections come from over the river outside, and from the middle of the room inside.
+  const probeAt = roomId ? toWorld(roomId, getRoom(roomId).floor, [0, 1.5, -3.2]) : RIVER_PROBE;
 
   return (
     <>
@@ -58,21 +64,25 @@ export default function SceneCanvas() {
       >
         <AmbientClock active={state.motion && !reducedMotion} />
         <DaylightBlend day={state.daylight} instant={reducedMotion} />
-        <Surroundings day={state.daylight} />
-        {/* The Blender-built exterior: held on black, with progress, until its model and lightmaps arrive. */}
+        {/* The Blender-built world: held on black, with progress, until its model, lightmaps and panorama arrive. */}
         <Suspense fallback={<CutToBlack />}>
+          <Surroundings />
           <Site />
+          <City />
+          <Trees />
+          <ReflectionProbe at={probeAt} />
+          {/* The façade stays in both scenes: from inside, it is the room's own balcony and its neighbours. */}
+          <TowerBays />
+          <FacadeWindows />
           {scene === 'exterior' ? (
             <>
-              <TowerBays />
-              <FacadeWindows />
               <VacantRooms />
               <CameraRig />
             </>
           ) : (
-            state.selectedRoomId && (
+            roomId && (
               <Suspense fallback={<CutToBlack />}>
-                <RoomScene id={state.selectedRoomId} />
+                <RoomScene id={roomId} />
               </Suspense>
             )
           )}

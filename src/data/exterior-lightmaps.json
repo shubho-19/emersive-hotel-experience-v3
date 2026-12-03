@@ -1,11 +1,13 @@
 {
   "scales": {
-    "site_golden": 1.4015306234359741,
-    "module_river_golden": 1.5008625984191895,
-    "module_city_golden": 0.24847820401191711,
-    "site_night": 1.5017929077148438,
-    "module_river_night": 0.3657054305076599,
-    "module_city_night": 0.36588919162750244
+    "site_golden": 1.1021850109100342,
+    "module_river_golden": 1.190685749053955,
+    "module_city_golden": 0.28509125113487244,
+    "city_golden": 0.5394080877304077,
+    "site_night": 1.3618042469024658,
+    "module_river_night": 0.36558499932289124,
+    "module_city_night": 0.3658791482448578,
+    "city_night": 0.03751249238848686
   },
   "sizes": {
     "site": [
@@ -15,6 +17,10 @@
     "module": [
       512,
       256
+    ],
+    "city": [
+      2048,
+      1024
     ]
   }
 }
