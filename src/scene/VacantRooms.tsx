@@ -26,6 +26,8 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
   const reducedMotion = useReducedMotion();
   const labelRef = useRef<HTMLSpanElement>(null);
   const selected = state.selectedRoomId === room.id;
+  // On the approach the real room is behind the glass; the marker would only cover it.
+  const approaching = selected && state.stage === 'approach';
   const slot = roomSlot(room.floor, roomIndexOf(room.id));
   const [nx, , nz] = slot.normal;
   const position: [number, number, number] = [
@@ -66,10 +68,10 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
         setHovered(true);
       }}
       onPointerOut={() => setHovered(false)}
+      visible={!approaching}
     >
       {/* Warm interior glow behind the glass, inside a brass outline: a shape cue, not only colour. */}
-      {/* Hidden on the final glide to the glass, where it would fill the view. */}
-      <mesh position-z={0.02} visible={!(selected && state.stage === 'approach')}>
+      <mesh position-z={0.02}>
         <planeGeometry args={FRAME_SIZE} />
         <meshBasicMaterial color="#e9b97a" toneMapped={false} />
       </mesh>
@@ -79,12 +81,15 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
           <meshBasicMaterial color={selected ? '#fbf6ee' : hovered ? '#f0d3a2' : '#b98d4f'} toneMapped={false} />
         </mesh>
       ))}
-      <Html position={[0, FRAME_SIZE[1] / 2 + 0.5, BALCONY_DEPTH + 0.3]} center zIndexRange={[10, 0]} aria-hidden="true">
-        <span ref={labelRef} className={selected ? 'tower-label is-selected' : 'tower-label'}>
-          {room.id}
-          {selected && <span className="tower-label-action"> · Enter</span>}
-        </span>
-      </Html>
+      {/* HTML labels ignore the group's visibility, so the label is left out instead. */}
+      {!approaching && (
+        <Html position={[0, FRAME_SIZE[1] / 2 + 0.5, BALCONY_DEPTH + 0.3]} center zIndexRange={[10, 0]} aria-hidden="true">
+          <span ref={labelRef} className={selected ? 'tower-label is-selected' : 'tower-label'}>
+            {room.id}
+            {selected && <span className="tower-label-action"> · Enter</span>}
+          </span>
+        </Html>
+      )}
     </group>
   );
 }

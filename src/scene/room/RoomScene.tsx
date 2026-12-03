@@ -4,7 +4,7 @@ import { Color, MeshStandardMaterial, MixOperation, type Material, type Object3D
 import { roomFrame } from '../../data/building';
 import { getRoom, roomIndexOf, type RoomId } from '../../data/rooms';
 import lightmaps from '../../data/room-lightmaps.json';
-import type { RoomLoad } from '../../lib/roomAssets';
+import { setRoomShown, type RoomLoad } from '../../lib/roomAssets';
 import { bakedMaterial, prepareLightmap, type LightmapPair } from '../baked';
 import { meshesOf } from '../Exterior';
 import { ReflectionProbe, reflectionUsers } from '../reflections';
@@ -23,16 +23,16 @@ const GLOW: Record<string, Color> = {
   shade: new Color('#ffcf94').multiplyScalar(1.1),
   mirror_glow: new Color('#ffe2bd').multiplyScalar(1.2),
 };
-/** How much of the room probe each polished surface reflects. */
+/**
+ * How much of the room probe each polished surface reflects. Only genuinely glossy finishes: oiled wood, the
+ * parquet, honed stone tiles and fabrics stay matte, lit by the bake alone.
+ */
 const GLOSS: Record<string, number> = {
-  floor_oak: 0.06,
-  travertine: 0.03,
   bath_water: 0.5,
   stone_vanity: 0.3,
   ceramic: 0.22,
   brass: 0.55,
   black_glass: 0.45,
-  walnut: 0.05,
 };
 
 function roomMaterial(source: Material, pair: LightmapPair) {
@@ -61,8 +61,12 @@ function glassMaterial(name: string) {
     : new MeshStandardMaterial({ color: '#dfe6ea', metalness: 0.2, roughness: 0.02, transparent: true, opacity: 0.12, depthWrite: false });
 }
 
-/** Mounted once its files are downloaded (src/lib/roomAssets.ts), and reads them from memory. */
-export default function RoomScene({ id, urls }: { id: RoomId; urls: NonNullable<RoomLoad['urls']> }) {
+/**
+ * Mounted once its files are downloaded (src/lib/roomAssets.ts), and reads them from memory. It mounts at the start
+ * of the approach, so the camera sees the furnished room through the glass; `explore` adds the room's camera
+ * controller and reflection probe once the room scene takes over from the exterior.
+ */
+export default function RoomScene({ id, urls, explore }: { id: RoomId; urls: NonNullable<RoomLoad['urls']>; explore: boolean }) {
   const room = getRoom(id);
   const { nodes } = useGLTF(urls.model) as unknown as { nodes: Record<string, Object3D> };
   const textures = useTexture([urls.golden, urls.night]);
@@ -74,6 +78,10 @@ export default function RoomScene({ id, urls }: { id: RoomId; urls: NonNullable<
     const glass = meshesOf(nodes.room_glass).map((m) => ({ geometry: m.geometry, material: glassMaterial((m.material as Material).name) }));
     return [...shell, ...glass];
   }, [nodes, textures]);
+  useEffect(() => {
+    setRoomShown(true);
+    return () => setRoomShown(false);
+  }, []);
   useEffect(
     () => () =>
       parts.forEach((p) => {
@@ -91,9 +99,13 @@ export default function RoomScene({ id, urls }: { id: RoomId; urls: NonNullable<
           <mesh key={i} geometry={p.geometry} material={p.material} renderOrder={p.material.transparent ? 2 : 0} raycast={() => null} />
         ))}
       </group>
-      <RoomCameraRig id={id} floor={room.floor} />
-      {/* Mounted with the room, so it captures the loaded room; at the bathroom opening it sees both spaces. */}
-      <ReflectionProbe at={toWorld(id, room.floor, [-0.6, 1.5, -5.4])} />
+      {explore && (
+        <>
+          <RoomCameraRig id={id} floor={room.floor} />
+          {/* Mounted with the room, so it captures the loaded room; at the bathroom opening it sees both spaces. */}
+          <ReflectionProbe at={toWorld(id, room.floor, [-0.6, 1.5, -5.4])} />
+        </>
+      )}
     </>
   );
 }

@@ -27,9 +27,11 @@ export interface RoomLoad {
   /** Sum of the files' sizes (Content-Length, or the size recorded at build); null when unknown, so no percentage is shown. */
   total: number | null;
   urls: Record<FileKey, string> | null;
+  /** The interior is parsed and mounted in the scene. */
+  shown: boolean;
 }
 
-let snapshot: RoomLoad = { status: 'idle', loaded: 0, total: null, urls: null };
+let snapshot: RoomLoad = { status: 'idle', loaded: 0, total: null, urls: null, shown: false };
 let pending: Promise<void> | null = null;
 let abort: AbortController | null = null;
 const listeners = new Set<() => void>();
@@ -117,12 +119,17 @@ export function useRoomLoad(): RoomLoad {
   );
 }
 
-/** Resolves once the room is downloaded, however many retries that takes. */
-export function whenRoomReady(): Promise<void> {
-  if (snapshot.status === 'ready') return Promise.resolve();
+/** Set by the room scene while its interior is built and drawn (after download and parsing). */
+export function setRoomShown(shown: boolean) {
+  set({ shown });
+}
+
+/** Resolves once the room is downloaded and its interior is in the scene, however many retries that takes. */
+export function whenRoomShown(): Promise<void> {
+  if (snapshot.shown) return Promise.resolve();
   return new Promise((resolve) => {
     const check = () => {
-      if (snapshot.status !== 'ready') return;
+      if (!snapshot.shown) return;
       listeners.delete(check);
       resolve();
     };

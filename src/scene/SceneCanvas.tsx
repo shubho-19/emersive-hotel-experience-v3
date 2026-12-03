@@ -32,7 +32,7 @@ export default function SceneCanvas() {
 
   const scene = sceneFor(state.stage);
   const reducedMotion = useReducedMotion();
-  const roomId = scene === 'room' ? state.selectedRoomId : null;
+  const interiorId = state.stage !== 'exterior' ? state.selectedRoomId : null;
   const roomLoad = useRoomLoad();
 
   // Preload the room as soon as one is selected: by the time the visitor enters, it is usually here.
@@ -92,20 +92,19 @@ export default function SceneCanvas() {
               <ReflectionProbe at={RIVER_PROBE} />
             </>
           ) : (
-            roomId &&
-            (roomLoad.urls ? (
-              <RoomErrorBoundary key={roomLoad.urls.model}>
-                <Suspense fallback={<CutToBlack />}>
-                  <RoomScene id={roomId} urls={roomLoad.urls} />
-                </Suspense>
-              </RoomErrorBoundary>
-            ) : (
-              <CutToBlack />
-            ))
+            !roomLoad.urls && <CutToBlack />
+          )}
+          {/* The room mounts from the start of the approach, in one place, so the cut inside never remounts it. */}
+          {interiorId && roomLoad.urls && (
+            <RoomErrorBoundary key={roomLoad.urls.model}>
+              <Suspense fallback={scene === 'room' ? <CutToBlack /> : null}>
+                <RoomScene id={interiorId} urls={roomLoad.urls} explore={scene === 'room'} />
+              </Suspense>
+            </RoomErrorBoundary>
           )}
         </Suspense>
       </Canvas>
-      <SceneFade roomId={roomId} />
+      <SceneFade roomId={interiorId && !roomLoad.shown ? interiorId : null} inRoom={interiorId !== null} />
       {state.stage !== 'exterior' && <RoomLoader />}
     </>
   );
@@ -115,8 +114,10 @@ export default function SceneCanvas() {
  * Black cut while the exterior loads or a downloaded room is prepared. The exterior's progress counts files
  * (the loaders don't report bytes), and says so.
  */
-function SceneFade({ roomId }: { roomId: string | null }) {
+function SceneFade({ roomId, inRoom }: { roomId: string | null; inRoom: boolean }) {
   const { active, loaded, total } = useProgress();
+  // The cut into a room that is already built is a plain fade: nothing to report.
+  if (inRoom && !roomId) return <div id="scene-fade" className="scene-fade" aria-hidden="true" />;
   return (
     <div id="scene-fade" className="scene-fade" aria-hidden="true">
       {roomId ? (

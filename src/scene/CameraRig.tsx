@@ -5,7 +5,7 @@ import { getRoom, roomIndexOf, type RoomId } from '../data/rooms';
 import { useApp } from '../state/appState';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { beat, fadeScene } from '../lib/fade';
-import { loadRoomAssets, whenRoomReady } from '../lib/roomAssets';
+import { loadRoomAssets, whenRoomShown } from '../lib/roomAssets';
 import { loadNightMaps } from './nightMaps';
 
 const { ACTION } = CameraControlsImpl;
@@ -88,8 +88,9 @@ export function CameraRig() {
       controls.smoothTime = 0.45;
       await beat(focusSelected(true), 1100);
       if (cancelled) return;
-      // Hold on the façade, with the loader showing, until the room is here: never cut to an empty view.
-      await whenRoomReady();
+      // Hold on the façade, with the loader showing, until the room is in the scene: the glide then looks into
+      // the furnished room, never through an empty bay, and the cut never lands on an empty view.
+      await whenRoomShown();
       if (cancelled) return;
       controls.smoothTime = 0.5;
       const out = BALCONY_DEPTH + 2.2;
