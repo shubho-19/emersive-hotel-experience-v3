@@ -50,11 +50,16 @@ BAYS.forEach((bay, i) => {
 
 /** Glass balustrade on every balcony, between the bronze shoe and handrail of the Blender bay (0.1 m to 1.04 m). */
 const RAIL_HEIGHT = 0.94;
-const rails: InstanceTransform[] = BAYS.map((bay) => {
+const railAt = (bay: Bay, along: number): InstanceTransform => {
   const [x, y, z] = bay.position;
+  const s = Math.sin(bay.rotationY);
+  const c = Math.cos(bay.rotationY);
   const d = BALCONY_DEPTH - 0.08;
-  return { position: [x + Math.sin(bay.rotationY) * d, y + 0.1 + RAIL_HEIGHT / 2, z + Math.cos(bay.rotationY) * d], rotationY: bay.rotationY };
-});
+  return { position: [x + s * d + c * along, y + 0.1 + RAIL_HEIGHT / 2, z + c * d - s * along], rotationY: bay.rotationY };
+};
+const rails = BAYS.map((bay) => railAt(bay, 0));
+/** Bronze posts clamping the glass, about every 1.4 m. */
+const posts = BAYS.flatMap((bay) => [-2.05, -0.7, 0.7, 2.05].map((along) => railAt(bay, along)));
 
 /**
  * Night glow behind sheer curtains: brighter low down, soft vertical pleats, faded at the edges.
@@ -85,11 +90,12 @@ const litMaterial = new ShaderMaterial({
     }`,
 });
 
-/** All occupied windows and every balcony balustrade in three draw calls. They are not interactive. */
+/** All occupied windows and every balcony balustrade in four draw calls. They are not interactive. */
 export function FacadeWindows() {
   const glassRef = useRef<InstancedMesh>(null);
   const litRef = useRef<InstancedMesh>(null);
   const railRef = useRef<InstancedMesh>(null);
+  const postRef = useRef<InstancedMesh>(null);
 
   useLayoutEffect(() => {
     const g = glassRef.current;
@@ -100,6 +106,7 @@ export function FacadeWindows() {
       if (g.instanceColor) g.instanceColor.needsUpdate = true;
     }
     if (railRef.current) writeInstances(railRef.current, rails);
+    if (postRef.current) writeInstances(postRef.current, posts);
     if (l) {
       writeInstances(l, lit);
       litTones.forEach((c, i) => l.setColorAt(i, c));
@@ -127,7 +134,11 @@ export function FacadeWindows() {
       </instancedMesh>
       <instancedMesh ref={railRef} args={[undefined, undefined, rails.length]} raycast={() => null} renderOrder={3}>
         <planeGeometry args={[GLAZING.width, RAIL_HEIGHT]} />
-        <meshStandardMaterial color="#a9bcc0" roughness={0.05} metalness={0.4} transparent opacity={0.22} depthWrite={false} side={DoubleSide} />
+        <meshStandardMaterial color="#b9cbcf" roughness={0.04} metalness={0.5} transparent opacity={0.38} depthWrite={false} side={DoubleSide} />
+      </instancedMesh>
+      <instancedMesh ref={postRef} args={[undefined, undefined, posts.length]} raycast={() => null}>
+        <boxGeometry args={[0.05, RAIL_HEIGHT, 0.05]} />
+        <meshStandardMaterial color="#6b5338" roughness={0.35} metalness={0.8} />
       </instancedMesh>
     </>
   );

@@ -6,7 +6,7 @@ import type { RoomId } from '../../data/rooms';
 import { useApp, type RoomView } from '../../state/appState';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { beat, fadeScene } from '../../lib/fade';
-import { VIEWPOINTS, WALK, blocked, toLocal, toWorld, type Point } from './layout';
+import { VIEWPOINTS, WALK, furnitureAt, inStructure, toLocal, toWorld, type Point } from './layout';
 import { KEYS, held, onWalkInput, press, release } from './walk';
 
 const { ACTION } = CameraControlsImpl;
@@ -103,11 +103,16 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     }
     walking.current = true;
 
-    // Collisions in plan: try the full step, then slide along each axis; inside something already, let it out.
+    // Collisions in plan: try the full step, then slide along each axis.
     step.copy(velocity.current).multiplyScalar(dt);
-    const free = (wx: number, wz: number) => !blocked(...toLocal(id, floor, wx, wz));
-    const stuck = !free(eye.x, eye.z);
-    if (!stuck && !free(eye.x + step.x, eye.z + step.z)) {
+    // Walls, glazing and the rail are never crossed; furniture only matters if not already standing in it.
+    const standingIn = furnitureAt(...toLocal(id, floor, eye.x, eye.z));
+    const free = (wx: number, wz: number) => {
+      const [x, z] = toLocal(id, floor, wx, wz);
+      const piece = furnitureAt(x, z);
+      return !inStructure(x, z) && (piece < 0 || piece === standingIn);
+    };
+    if (!free(eye.x + step.x, eye.z + step.z)) {
       if (free(eye.x + step.x, eye.z)) step.z = 0;
       else if (free(eye.x, eye.z + step.z)) step.x = 0;
       else step.set(0, 0, 0);

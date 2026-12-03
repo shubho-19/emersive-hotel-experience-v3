@@ -114,14 +114,34 @@ const BODY = 0.3;
 const hitsRect = (x: number, z: number, [x0, x1, z0, z1]: Rect) =>
   Math.hypot(x - Math.max(x0, Math.min(x, x1)), z - Math.max(z0, Math.min(z, z1))) < BODY;
 
-/** Whether a visitor standing at room-local [x, z] would be inside a wall, the glazing, the rail or furniture. */
-export function blocked(x: number, z: number): boolean {
-  const onBalcony = z > 0;
-  const half = onBalcony ? PLAN.balconyHalfWidth : PLAN.halfWidth;
+/** The building itself at room-local [x, z]: walls, partitions, the glazing beside the doors and the balcony rail. Never crossed. */
+export function inStructure(x: number, z: number): boolean {
+  const half = z > 0 ? PLAN.balconyHalfWidth : PLAN.halfWidth;
   if (Math.abs(x) > half - BODY || z < PLAN.back + BODY || z > PLAN.rail - BODY) return true;
-  if (Math.abs(z) < BODY && Math.abs(x) > PLAN.doorHalfWidth - BODY) return true; // glazing beside the doors
+  if (Math.abs(z) < BODY && Math.abs(x) > PLAN.doorHalfWidth - BODY) return true;
+  return PLAN.walls.some((r) => hitsRect(x, z, r));
+}
+
+const RECTS = [...PLAN.fixtures, ...PLAN.furniture, PLAN.planter];
+
+/**
+ * Which piece of furniture or fixture a visitor at room-local [x, z] would stand in: an index, or -1 for none.
+ * Someone who starts inside one may step out of it, but not into another, and never through the structure.
+ */
+export function furnitureAt(x: number, z: number): number {
   const { tub } = PLAN;
-  if (((x - tub.x) / (tub.rx + BODY)) ** 2 + ((z - tub.z) / (tub.rz + BODY)) ** 2 < 1) return true;
-  if ([...PLAN.walls, ...PLAN.fixtures, ...PLAN.furniture, PLAN.planter].some((r) => hitsRect(x, z, r))) return true;
-  return PLAN.round.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + BODY);
+  if (((x - tub.x) / (tub.rx + BODY)) ** 2 + ((z - tub.z) / (tub.rz + BODY)) ** 2 < 1) return 0;
+  const r = RECTS.findIndex((rect) => hitsRect(x, z, rect));
+  if (r >= 0) return 1 + r;
+  const c = PLAN.round.findIndex(([cx, cz, rad]) => Math.hypot(x - cx, z - cz) < rad + BODY);
+  return c >= 0 ? 1 + RECTS.length + c : -1;
+}
+
+/** Self-check: the rail, side walls and glazing hold; the doorway and stops are open. */
+if (import.meta.env.DEV) {
+  console.assert(inStructure(0, PLAN.rail) && inStructure(0, 3) && inStructure(2.5, 1) && inStructure(1.5, 0), 'balcony bounds');
+  console.assert(!inStructure(0, 0), 'doorway open');
+  for (const [view, { position: p }] of Object.entries(VIEWPOINTS)) {
+    console.assert(!inStructure(p[0], p[2]) && furnitureAt(p[0], p[2]) < 0, 'stop stands clear: ' + view);
+  }
 }
