@@ -37,7 +37,7 @@ export default function SceneCanvas() {
         aria-hidden="true"
         frameloop="demand"
         dpr={[1, maxPixelRatio()]}
-        camera={{ fov: 35, near: 1, far: 3000, position: [150, 70, 215] }}
+        camera={{ fov: 35, near: 1, far: 4000, position: [150, 70, 215] }}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         onCreated={({ gl, scene, get }) => {
           gl.domElement.addEventListener(

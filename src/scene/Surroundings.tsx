@@ -43,7 +43,7 @@ const MOON = sunFrom(-30, 42);
 /** Haze colour at golden hour and at night. The sky's horizon uses it too, so distant towers dissolve. */
 const HORIZON_GOLDEN = new Color('#d9a585');
 const HORIZON_NIGHT = new Color('#2a2834');
-/** The live horizon colour, shared by the sky, the haze ring, the fog and the water. */
+/** The live horizon colour, shared by the sky, the fog and the water. */
 const horizon = new Color().copy(HORIZON_GOLDEN);
 
 /** Gradient dome with a drifting cloud deck, drawn in one pass and centred on the camera. */
@@ -89,9 +89,8 @@ const skyMaterial = new ShaderMaterial({
       float h = dir.y;
       vec3 zenith = mix(vec3(0.004, 0.007, 0.018), vec3(0.10, 0.19, 0.40), uDay);
       vec3 upper = mix(vec3(0.012, 0.016, 0.034), vec3(0.42, 0.44, 0.52), uDay);
-      vec3 below = mix(vec3(0.010, 0.010, 0.014), vec3(0.30, 0.24, 0.20), uDay);
       vec3 sky = mix(upper, zenith, smoothstep(0.12, 0.8, h));
-      vec3 c = h > 0.0 ? mix(uHorizon, sky, smoothstep(0.0, 0.3, h)) : mix(uHorizon, below, smoothstep(0.06, 0.4, -h));
+      vec3 c = h > 0.0 ? mix(uHorizon, sky, smoothstep(0.0, 0.3, h)) : uHorizon /* below the horizon the sky is the fog colour, so the ground has no visible edge */;
 
       // Low golden sun: a wide warm halo and a soft disc. Gone at night.
       float toSun = max(dot(dir, uSun), 0.0);
@@ -135,56 +134,17 @@ function Sky() {
   );
 }
 
-/**
- * A soft haze wall around the camera. Anything beyond it is veiled toward the horizon colour,
- * which layers depth into the skyline more cheaply than volumetric fog.
- */
-const hazeMaterial = new ShaderMaterial({
-  side: BackSide,
-  transparent: true,
-  depthWrite: false,
-  fog: false,
-  uniforms: { uColor: { value: horizon } },
-  vertexShader: /* glsl */ `
-    varying float vY;
-    void main() {
-      vY = uv.y;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }`,
-  fragmentShader: /* glsl */ `
-    uniform vec3 uColor;
-    varying float vY;
-    void main() {
-      float a = 0.5 * (1.0 - smoothstep(0.0, 1.0, vY));
-      gl_FragColor = vec4(uColor, a);
-      #include <colorspace_fragment>
-    }`,
-});
-
-function Haze() {
-  const ref = useRef<Mesh>(null);
-  return (
-    <mesh
-      ref={ref}
-      material={hazeMaterial}
-      frustumCulled={false}
-      renderOrder={1}
-      onBeforeRender={(_r, _s, camera) => ref.current?.position.set(camera.position.x, 0, camera.position.z)}
-      raycast={() => null}
-    >
-      <cylinderGeometry args={[900, 900, 240, 48, 1, true]} onUpdate={(g) => g.translate(0, 120, 0)} />
-    </mesh>
-  );
-}
-
 /** Deterministic 0..1 noise. */
 function rand(n: number): number {
   const x = Math.sin(n * 12.9898) * 43758.5453;
   return x - Math.floor(x);
 }
 
-/** The far bank bends toward the viewer at both ends, as the river curves around the site. */
-export const farBankZ = (x: number) => RIVER.farBank - 0.00009 * x * x;
+/** The far bank bends toward the viewer at both ends, as the river curves around the site, and never closes the river. */
+export const farBankZ = (x: number) => RIVER.farBank - 180 * (1 - Math.exp(-((x / 1400) ** 2)));
+
+/** Ground reaches well past the point where fog is opaque, so its edge is never seen. */
+const GROUND = 2800;
 
 const smoothstep = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
@@ -358,17 +318,17 @@ function Trees() {
 /** Ground on both banks with the river and canal cut out, plus the vertical embankments. */
 function groundGeometries() {
   const far = new Shape();
-  const xs = Array.from({ length: 65 }, (_, i) => -1600 + i * 50);
-  far.moveTo(-1600, -1700);
+  const xs = Array.from({ length: 113 }, (_, i) => -GROUND + i * 50);
+  far.moveTo(-GROUND, -GROUND - 100);
   xs.forEach((x) => far.lineTo(x, -farBankZ(x)));
-  far.lineTo(1600, -1700);
+  far.lineTo(GROUND, -GROUND - 100);
   const farGeometry = new ShapeGeometry(far);
 
   // Vertical embankment strips: [x0, z0, x1, z1] segments along the far bank and the near bank outside the site.
   const segments: [number, number, number, number][] = [];
   xs.slice(1).forEach((x, i) => segments.push([xs[i]!, farBankZ(xs[i]!), x, farBankZ(x)]));
-  segments.push([-1600, RIVER.bank, CANAL.x0, RIVER.bank], [SITE.x1, RIVER.bank, 1600, RIVER.bank]);
-  segments.push([CANAL.x0, -1600, CANAL.x0, RIVER.bank], [CANAL.x1, -1600, CANAL.x1, SITE.z0]);
+  segments.push([-GROUND, RIVER.bank, CANAL.x0, RIVER.bank], [SITE.x1, RIVER.bank, GROUND, RIVER.bank]);
+  segments.push([CANAL.x0, -GROUND, CANAL.x0, RIVER.bank], [CANAL.x1, -GROUND, CANAL.x1, SITE.z0]);
   const positions: number[] = [];
   for (const [x0, z0, x1, z1] of segments) {
     const top = 0;
@@ -421,13 +381,13 @@ function Ground() {
     },
     [farGeometry, banks],
   );
-  const nearDepth = RIVER.bank + 1600;
-  const westWidth = CANAL.x0 + 1600;
-  const eastWidth = 1600 - CANAL.x1;
+  const nearDepth = RIVER.bank + GROUND;
+  const westWidth = CANAL.x0 + GROUND;
+  const eastWidth = GROUND - CANAL.x1;
   return (
     <group raycast={() => null}>
       <mesh geometry={farGeometry} material={groundMaterial} rotation-x={-Math.PI / 2} raycast={() => null} />
-      <mesh material={groundMaterial} rotation-x={-Math.PI / 2} position={[-1600 + westWidth / 2, 0, RIVER.bank - nearDepth / 2]} raycast={() => null}>
+      <mesh material={groundMaterial} rotation-x={-Math.PI / 2} position={[-GROUND + westWidth / 2, 0, RIVER.bank - nearDepth / 2]} raycast={() => null}>
         <planeGeometry args={[westWidth, nearDepth]} />
       </mesh>
       <mesh material={groundMaterial} rotation-x={-Math.PI / 2} position={[CANAL.x1 + eastWidth / 2, 0, RIVER.bank - nearDepth / 2]} raycast={() => null}>
@@ -479,11 +439,11 @@ const TIMES = {
   road: [new Color('#141516'), new Color('#3a3b3d')],
   deep: [new Color('#05080b'), new Color('#3b4842')],
   sunColour: [new Color('#9fb4ff'), new Color('#ffb877')],
-  fog: [0.0008, 0.0009],
+  fog: [0.001, 0.0012],
 } as const;
 const lerp = (pair: readonly [number, number], t: number) => pair[0] + (pair[1] - pair[0]) * t;
 
-/** Sky, haze, river, banks, city, avenue with traffic, boats, and the live lights for moving things. */
+/** Sky, fog, river, banks, city, avenue with traffic, boats, and the live lights for moving things. */
 export function Surroundings({ day }: { day: boolean }) {
   const fog = useThree((s) => s.scene.fog) as FogExp2 | null;
   const hemi = useRef<HemisphereLight>(null);
@@ -527,9 +487,8 @@ export function Surroundings({ day }: { day: boolean }) {
 
   return (
     <>
-      <fogExp2 attach="fog" args={[HORIZON_GOLDEN, 0.0009]} />
+      <fogExp2 attach="fog" args={[HORIZON_GOLDEN, 0.0012]} />
       <Sky />
-      <Haze />
       <hemisphereLight ref={hemi} args={['#b8c2d8', '#6a5644', 0.8]} />
       <directionalLight ref={sun} position={SUN.clone().multiplyScalar(400)} intensity={2.6} color="#ffbe86" />
       {/* Reflections are captured once per time of day; switching remounts and recaptures. */}

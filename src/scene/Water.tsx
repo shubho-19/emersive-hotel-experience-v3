@@ -141,7 +141,7 @@ export function River() {
     waterUniforms.uTime.value = ambient.time;
   });
   const riverDepth = RIVER.farBank - RIVER.bank + 160; // runs under the curved far bank
-  const canalLength = 1600;
+  const canalLength = 2800;
   return (
     <group raycast={() => null}>
       <mesh
@@ -150,7 +150,7 @@ export function River() {
         rotation-x={-Math.PI / 2}
         raycast={() => null}
       >
-        <planeGeometry args={[3200, riverDepth]} />
+        <planeGeometry args={[5600, riverDepth]} />
       </mesh>
       <mesh
         material={material}
