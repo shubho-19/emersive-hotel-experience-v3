@@ -97,7 +97,7 @@ export function App() {
             type="button"
             className="sheet-toggle"
             aria-expanded={sheetOpen}
-            aria-controls="panel-body"
+            aria-controls={state.stage === 'exterior' || state.stage === 'room' ? 'panel-body' : undefined}
             onClick={() => setSheetOpen(!sheetOpen)}
           >
             {sheetOpen ? 'Fold down' : 'Show details'}

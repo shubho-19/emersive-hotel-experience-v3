@@ -15,13 +15,16 @@ export const ROOM_FILES = {
 } as const;
 type FileKey = keyof typeof ROOM_FILES;
 
+/** Each file's byte size, recorded at build time (vite.config.ts). */
+declare const __ROOM_FILE_SIZES__: Record<string, number>;
+
 /** No bytes for this long counts as a failed download. */
 const STALL_MS = 15000;
 
 export interface RoomLoad {
   status: 'idle' | 'loading' | 'ready' | 'error';
   loaded: number;
-  /** Sum of the files' Content-Length; null when the server didn't send one (then there is no honest percentage). */
+  /** Sum of the files' sizes (Content-Length, or the size recorded at build); null when unknown, so no percentage is shown. */
   total: number | null;
   urls: Record<FileKey, string> | null;
 }
@@ -39,8 +42,9 @@ function set(next: Partial<RoomLoad>) {
 async function download(url: string, signal: AbortSignal, onBytes: (n: number) => void, onLength: (n: number | null) => void) {
   const response = await fetch(url, { signal });
   if (!response.ok || !response.body) throw new Error(`${url}: ${response.status}`);
-  // A compressed response's length is not the length of the bytes the reader yields.
-  const length = response.headers.get('content-encoding') ? null : Number(response.headers.get('content-length')) || null;
+  // A compressed response's length is not the length of the bytes the reader yields; the build recorded the real one.
+  const built = __ROOM_FILE_SIZES__[url.slice(BASE.length)] ?? null;
+  const length = response.headers.get('content-encoding') ? built : Number(response.headers.get('content-length')) || built;
   onLength(length);
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];

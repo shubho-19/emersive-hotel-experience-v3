@@ -39,7 +39,8 @@ export type Action =
   | { type: 'setWebgl'; status: WebglStatus }
   | { type: 'setViewMode'; mode: ViewMode }
   | { type: 'setMotion'; on: boolean }
-  | { type: 'setDaylight'; on: boolean };
+  | { type: 'setDaylight'; on: boolean }
+  | { type: 'nightFailed' };
 
 const VACANT_IDS = new Set<string>(ROOMS.map((r) => r.id));
 
@@ -112,6 +113,8 @@ export function reducer(state: AppState, action: Action): AppState {
       };
     case 'setDaylight':
       return { ...state, daylight: action.on, announcement: action.on ? 'Golden hour.' : 'Night.' };
+    case 'nightFailed':
+      return { ...state, daylight: true, announcement: 'Night lighting couldn’t load. Staying at golden hour.' };
     case 'setMotion':
       return { ...state, motion: action.on, announcement: action.on ? 'Background motion on.' : 'Background motion paused.' };
   }

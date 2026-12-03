@@ -126,7 +126,11 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     if (!view) return;
     const down = (e: KeyboardEvent) => {
       const move = KEYS[e.code];
-      if (e.key === 'Escape') release();
+      if (e.key === 'Escape') {
+        release();
+        velocity.current.set(0, 0, 0); // stop dead, no drift
+        turnRate.current = 0;
+      }
       if (!move || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       press(move);

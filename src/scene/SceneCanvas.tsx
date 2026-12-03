@@ -69,7 +69,12 @@ export default function SceneCanvas() {
         }}
       >
         <AmbientClock active={state.motion && !reducedMotion} />
-        <DaylightBlend day={state.daylight} instant={reducedMotion} />
+        <DaylightBlend
+          day={state.daylight}
+          instant={reducedMotion}
+          // Night couldn't load: put the switch back rather than claim night while the scene stays golden.
+          onNightFailed={() => dispatch({ type: 'nightFailed' })}
+        />
         {/* The Blender-built world: held on black, with progress, until its model, lightmaps and panorama arrive. */}
         <Suspense fallback={<CutToBlack />}>
           <Surroundings />

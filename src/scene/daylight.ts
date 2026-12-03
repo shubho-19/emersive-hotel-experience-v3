@@ -11,12 +11,12 @@ export const daylight = { value: 1 }; // the experience opens at golden hour
 const BLEND_SECONDS = 1.4;
 
 /** Eases `daylight.value` toward the target, requesting frames only while the blend is moving. */
-export function DaylightBlend({ day, instant }: { day: boolean; instant: boolean }) {
+export function DaylightBlend({ day, instant, onNightFailed }: { day: boolean; instant: boolean; onNightFailed: () => void }) {
   const invalidate = useThree((s) => s.invalidate);
 
   useEffect(() => {
     // Night waits for its maps (normally already loaded in the background), then fades in.
-    if (!day) void loadNightMaps().then(() => invalidate(), () => undefined);
+    if (!day) void loadNightMaps().then(() => invalidate(), onNightFailed);
     if (instant && (day || nightMaps.ready)) daylight.value = day ? 1 : 0;
     invalidate();
   }, [day, instant, invalidate]);
