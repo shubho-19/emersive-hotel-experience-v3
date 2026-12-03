@@ -12,11 +12,13 @@ import {
   type FogExp2,
   type HemisphereLight,
   type Mesh,
+  type Texture,
 } from 'three';
 import spec from '../data/building.json';
 import { ambient } from './ambient';
 import { eased } from './daylight';
 import { bakedUniforms } from './baked';
+import { nightSlot } from './nightMaps';
 import { River, waterUniforms } from './Water';
 
 /**
@@ -161,17 +163,20 @@ const backdropMaterial = new ShaderMaterial({
     }`,
 });
 
+function prepareBackdrop(t: Texture) {
+  t.colorSpace = SRGBColorSpace;
+  t.wrapS = RepeatWrapping;
+  t.anisotropy = 4;
+}
+// The night panorama arrives with the night lightmaps.
+backdropUniforms.uNight = nightSlot(`${import.meta.env.BASE_URL}backdrop/night.webp`, prepareBackdrop);
+
 function Backdrop() {
-  const [golden, night] = useTexture([`${import.meta.env.BASE_URL}backdrop/golden.webp`, `${import.meta.env.BASE_URL}backdrop/night.webp`]);
+  const golden = useTexture(`${import.meta.env.BASE_URL}backdrop/golden.webp`);
   useMemo(() => {
-    for (const t of [golden, night]) {
-      t!.colorSpace = SRGBColorSpace;
-      t!.wrapS = RepeatWrapping;
-      t!.anisotropy = 4;
-    }
+    prepareBackdrop(golden);
     backdropUniforms.uGolden.value = golden;
-    backdropUniforms.uNight.value = night;
-  }, [golden, night]);
+  }, [golden]);
   const top = ((90 - B.latMax) * Math.PI) / 180;
   const span = ((B.latMax - B.latMin) * Math.PI) / 180;
   return (

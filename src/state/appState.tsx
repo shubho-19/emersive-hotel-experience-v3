@@ -16,6 +16,8 @@ export interface AppState {
   stage: Stage;
   selectedRoomId: RoomId | null;
   roomView: RoomView;
+  /** Where a visitor walked to with the keys, in room metres [x, z, facing]; null while at a floor-plan stop. */
+  walkAt: readonly [number, number, number] | null;
   webgl: WebglStatus;
   viewMode: ViewMode;
   /** Background motion (clouds, traffic). Visitors can pause it; reduced motion keeps it off regardless. */
@@ -33,6 +35,7 @@ export type Action =
   | { type: 'skipWalkthrough' }
   | { type: 'exitRoom' }
   | { type: 'setRoomView'; view: RoomView }
+  | { type: 'walked'; at: readonly [number, number, number] }
   | { type: 'setWebgl'; status: WebglStatus }
   | { type: 'setViewMode'; mode: ViewMode }
   | { type: 'setMotion'; on: boolean }
@@ -55,6 +58,7 @@ function arrived(state: AppState, view: RoomView = 'bedroom'): AppState {
     ...state,
     stage: 'room',
     roomView: view,
+    walkAt: null,
     announcement: room ? `Inside room ${room.id}, ${room.type}. ${VIEW_NAMES[view]}. Use the floor plan to move around.` : '',
   };
 }
@@ -76,9 +80,11 @@ export function reducer(state: AppState, action: Action): AppState {
         ? state
         : { ...state, stage: 'exterior', announcement: 'Back at the tower view.' };
     case 'setRoomView':
-      return state.stage === 'room' && state.roomView !== action.view
-        ? { ...state, roomView: action.view, announcement: `${VIEW_NAMES[action.view]}.` }
+      return state.stage === 'room' && (state.roomView !== action.view || state.walkAt)
+        ? { ...state, roomView: action.view, walkAt: null, announcement: `${VIEW_NAMES[action.view]}.` }
         : state;
+    case 'walked':
+      return state.stage === 'room' ? { ...state, walkAt: action.at } : state;
     case 'selectRoom': {
       if (state.stage !== 'exterior' || !VACANT_IDS.has(action.id) || state.selectedRoomId === action.id) return state;
       return {
@@ -132,6 +138,7 @@ export function AppProvider({ initialWebgl, children }: { initialWebgl: WebglSta
     stage: 'exterior',
     selectedRoomId: null,
     roomView: 'bedroom',
+    walkAt: null,
     webgl: initialWebgl,
     viewMode: '3d',
     motion: true,

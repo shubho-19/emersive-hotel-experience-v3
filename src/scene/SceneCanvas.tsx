@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, type ReactNode } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { useProgress } from '@react-three/drei';
 import { sceneFor, useApp } from '../state/appState';
@@ -7,6 +7,8 @@ import { useReducedMotion } from '../lib/useReducedMotion';
 import { AmbientClock } from './ambient';
 import { DaylightBlend } from './daylight';
 import { fadeScene } from '../lib/fade';
+import { failRoomLoad, loadRoomAssets, useRoomLoad } from '../lib/roomAssets';
+import { RoomLoader } from '../ui/RoomLoader';
 import { Surroundings } from './Surroundings';
 import { City, Site, TowerBays, Trees } from './Exterior';
 import { RIVER_PROBE, ReflectionProbe } from './reflections';
@@ -31,6 +33,14 @@ export default function SceneCanvas() {
   const scene = sceneFor(state.stage);
   const reducedMotion = useReducedMotion();
   const roomId = scene === 'room' ? state.selectedRoomId : null;
+  const roomLoad = useRoomLoad();
+
+  // Preload the room as soon as one is selected: by the time the visitor enters, it is usually here.
+  useEffect(() => {
+    if (!state.selectedRoomId) return;
+    void import('./room/RoomScene');
+    void loadRoomAssets();
+  }, [state.selectedRoomId]);
 
   return (
     <>
@@ -77,34 +87,63 @@ export default function SceneCanvas() {
               <ReflectionProbe at={RIVER_PROBE} />
             </>
           ) : (
-            roomId && (
-              <Suspense fallback={<CutToBlack />}>
-                <RoomScene id={roomId} />
-              </Suspense>
-            )
+            roomId &&
+            (roomLoad.urls ? (
+              <RoomErrorBoundary key={roomLoad.urls.model}>
+                <Suspense fallback={<CutToBlack />}>
+                  <RoomScene id={roomId} urls={roomLoad.urls} />
+                </Suspense>
+              </RoomErrorBoundary>
+            ) : (
+              <CutToBlack />
+            ))
           )}
         </Suspense>
       </Canvas>
-      <SceneFade roomId={state.selectedRoomId} />
+      <SceneFade roomId={roomId} />
+      {state.stage !== 'exterior' && <RoomLoader />}
     </>
   );
 }
 
-/** Black cut while the exterior or a room loads, with real loading progress. */
+/**
+ * Black cut while the exterior loads or a downloaded room is prepared. The exterior's progress counts files
+ * (the loaders don't report bytes), and says so.
+ */
 function SceneFade({ roomId }: { roomId: string | null }) {
-  const { active, progress } = useProgress();
+  const { active, loaded, total } = useProgress();
   return (
     <div id="scene-fade" className="scene-fade" aria-hidden="true">
-      <p>{roomId ? `Preparing room ${roomId}…` : 'Loading the hotel…'}</p>
-      {active ? <progress max={100} value={progress} /> : <progress />}
+      {roomId ? (
+        <p>Preparing room {roomId}…</p>
+      ) : (
+        <p>{active ? `Loading the hotel: ${loaded} of ${total} files` : 'Loading the hotel…'}</p>
+      )}
+      {active && !roomId ? <progress max={total} value={loaded} /> : <progress />}
     </div>
   );
+}
+
+/** A room that downloaded but can't be built (a corrupt file, a decoder failure) shows the loader's retry instead. */
+class RoomErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch() {
+    failRoomLoad();
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
 }
 
 /** While the room loads (for example after a skipped or reduced-motion entry), hold on black rather than an empty sky. */
 function CutToBlack() {
   useEffect(() => {
     void fadeScene(1, 0);
+    // If what replaces this never fades in itself, don't stay black.
+    return () => void fadeScene(0, 250);
   }, []);
   return null;
 }

@@ -6,7 +6,8 @@ import type { RoomId } from '../../data/rooms';
 import { useApp, type RoomView } from '../../state/appState';
 import { useReducedMotion } from '../../lib/useReducedMotion';
 import { beat, fadeScene } from '../../lib/fade';
-import { VIEWPOINTS, WALK, toWorld, type Point } from './layout';
+import { VIEWPOINTS, WALK, blocked, toLocal, toWorld, type Point } from './layout';
+import { KEYS, held, onWalkInput, press, release } from './walk';
 
 const { ACTION } = CameraControlsImpl;
 /** The camera orbits a target this close in front of it, which reads as turning your head. */
@@ -18,6 +19,13 @@ const PASSAGE: Point = [1.65, 1.6, -5.3];
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
 const eye = new Vector3();
 const look = new Vector3();
+/** A slow, unhurried walk (m/s) and head turn (rad/s); inertia eases into and out of both. */
+const WALK_SPEED = 1.1;
+const TURN_SPEED = 1.1;
+const INERTIA = 5;
+const step = new Vector3();
+const facing = new Vector3();
+const desired = new Vector3();
 
 /**
  * The room's only camera controller. It owns the camera from the moment the room scene mounts
@@ -26,6 +34,7 @@ const look = new Vector3();
 export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
   const ref = useRef<CameraControlsImpl>(null);
   const camera = useThree((s) => s.camera);
+  const gl = useThree((s) => s.gl);
   const { state, dispatch, cameraApi } = useApp();
   const reducedMotion = useReducedMotion();
   const smooth = !reducedMotion;
@@ -51,6 +60,94 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
   /** When the walk started (performance.now), or null when not walking. Wall-clock, so slow devices skip frames, not time. */
   const walkStart = useRef<number | null>(null);
   const invalidate = useThree((s) => s.invalidate);
+
+  const velocity = useRef(new Vector3());
+  const turnRate = useRef(0);
+  const walking = useRef(false);
+
+  // Walking with the keys or the walk buttons: camera-controls stays the only controller; this only moves it.
+  useFrame((_, delta) => {
+    const controls = ref.current;
+    if (!controls || state.stage !== 'room') return;
+    const dt = Math.min(delta, 0.05);
+    const k = 1 - Math.exp(-dt * INERTIA);
+    const ahead = (held.has('forward') ? 1 : 0) - (held.has('back') ? 1 : 0);
+    const side = (held.has('right') ? 1 : 0) - (held.has('left') ? 1 : 0);
+    const turn = (held.has('turnRight') ? 1 : 0) - (held.has('turnLeft') ? 1 : 0);
+    controls.getPosition(eye);
+    controls.getTarget(look);
+    facing.subVectors(look, eye);
+    const flat = Math.hypot(facing.x, facing.z) || 1;
+    const fx = facing.x / flat;
+    const fz = facing.z / flat;
+    desired.set(fx * ahead - fz * side, 0, fz * ahead + fx * side);
+    if (desired.lengthSq() > 0) desired.normalize().multiplyScalar(reducedMotion ? WALK_SPEED * 0.8 : WALK_SPEED);
+    // Reduced motion: no easing in or out, so movement starts and stops with the key.
+    velocity.current.lerp(desired, reducedMotion ? 1 : k);
+    turnRate.current += (turn * TURN_SPEED - turnRate.current) * (reducedMotion ? 1 : k);
+
+    if (held.size === 0 && velocity.current.lengthSq() < 1e-4 && Math.abs(turnRate.current) < 1e-3) {
+      velocity.current.set(0, 0, 0);
+      turnRate.current = 0;
+      if (walking.current) {
+        walking.current = false;
+        const [x, z] = toLocal(id, floor, eye.x, eye.z);
+        const [ox, oz] = toLocal(id, floor, 0, 0);
+        const [dx, dz] = toLocal(id, floor, fx, fz);
+        dispatch({ type: 'walked', at: [x, z, Math.atan2(dx - ox, dz - oz)] });
+      }
+      return;
+    }
+    walking.current = true;
+
+    // Collisions in plan: try the full step, then slide along each axis; inside something already, let it out.
+    step.copy(velocity.current).multiplyScalar(dt);
+    const free = (wx: number, wz: number) => !blocked(...toLocal(id, floor, wx, wz));
+    const stuck = !free(eye.x, eye.z);
+    if (!stuck && !free(eye.x + step.x, eye.z + step.z)) {
+      if (free(eye.x + step.x, eye.z)) step.z = 0;
+      else if (free(eye.x, eye.z + step.z)) step.x = 0;
+      else step.set(0, 0, 0);
+      velocity.current.set(step.x ? velocity.current.x : 0, 0, step.z ? velocity.current.z : 0);
+    }
+    const a = -turnRate.current * dt;
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const lx = facing.x * c + facing.z * sn;
+    const lz = -facing.x * sn + facing.z * c;
+    eye.add(step);
+    void controls.setLookAt(eye.x, eye.y, eye.z, eye.x + lx, eye.y + facing.y, eye.z + lz, false);
+    invalidate();
+  });
+
+  // Keys act only while the room view has focus, so arrow keys still scroll and edit everywhere else.
+  useEffect(() => {
+    const view = gl.domElement.closest<HTMLElement>('.stage-view');
+    if (!view) return;
+    const down = (e: KeyboardEvent) => {
+      const move = KEYS[e.code];
+      if (e.key === 'Escape') release();
+      if (!move || e.altKey || e.ctrlKey || e.metaKey) return;
+      e.preventDefault();
+      press(move);
+    };
+    const up = (e: KeyboardEvent) => {
+      const move = KEYS[e.code];
+      if (move) release(move);
+    };
+    const stop = () => release();
+    view.addEventListener('keydown', down);
+    view.addEventListener('keyup', up);
+    view.addEventListener('blur', stop);
+    onWalkInput(invalidate);
+    return () => {
+      view.removeEventListener('keydown', down);
+      view.removeEventListener('keyup', up);
+      view.removeEventListener('blur', stop);
+      onWalkInput(null);
+      release();
+    };
+  }, [gl, invalidate]);
 
   useFrame(() => {
     const controls = ref.current;
@@ -106,6 +203,7 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     const controls = ref.current;
     if (!controls || state.stage !== 'room') return;
     controls.enabled = true;
+    if (state.walkAt) return; // stay where the visitor walked to
     controls.smoothTime = 0.55;
     const from = lastView.current;
     lastView.current = state.roomView;
@@ -121,20 +219,21 @@ export function RoomCameraRig({ id, floor }: { id: RoomId; floor: number }) {
     return () => {
       cancelled = true;
     };
-  }, [state.stage, state.roomView]);
+  }, [state.stage, state.roomView, state.walkAt === null]);
 
   useEffect(() => {
     cameraApi.current = {
       // Buttons say "look left/right"; orbiting a near target turns the opposite way, so invert.
       rotate: (azimuth, polar) => void ref.current?.rotate(-azimuth, -polar, smooth),
       zoom: () => undefined,
-      reset: () => void goTo(state.roomView, smooth),
+      // After walking, back to the current stop (which also puts the plan's dot back).
+      reset: () => (state.walkAt ? dispatch({ type: 'setRoomView', view: state.roomView }) : void goTo(state.roomView, smooth)),
       focusSelected: () => void goTo(state.roomView, smooth),
     };
     return () => {
       cameraApi.current = null;
     };
-  }, [cameraApi, smooth, state.roomView]);
+  }, [cameraApi, smooth, state.roomView, state.walkAt]);
 
   return (
     <CameraControls

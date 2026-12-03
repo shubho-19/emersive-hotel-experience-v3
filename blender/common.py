@@ -132,9 +132,12 @@ class Builder:
             bmesh.ops.delete(self.bm, geom=doomed, context="FACES_ONLY")
         if bevel > 0:
             edges = list({e for v in verts if v.is_valid for e in v.link_edges})
-            bmesh.ops.bevel(
+            res = bmesh.ops.bevel(
                 self.bm, geom=edges, offset=bevel, segments=segments, profile=0.5, affect="EDGES", clamp_overlap=True
             )
+            # New bevel faces default to slot 0 (whatever material came first, e.g. the oak floor).
+            for f in res["faces"]:
+                f.material_index = self._slot(mat)
 
     def box(self, x0, x1, y0, y1, z0, z1, mat, xf=None, bevel=0.0, drop_bottom=False, soft=False):
         """soft: rounded edges (three bevel segments) for upholstery and bedding; otherwise a single chamfer."""

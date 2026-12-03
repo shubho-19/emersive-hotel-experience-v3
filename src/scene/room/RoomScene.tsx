@@ -4,7 +4,7 @@ import { Color, MeshStandardMaterial, MixOperation, type Material, type Object3D
 import { roomFrame } from '../../data/building';
 import { getRoom, roomIndexOf, type RoomId } from '../../data/rooms';
 import lightmaps from '../../data/room-lightmaps.json';
-import { lowDetail } from '../../lib/webgl';
+import type { RoomLoad } from '../../lib/roomAssets';
 import { bakedMaterial, prepareLightmap, type LightmapPair } from '../baked';
 import { meshesOf } from '../Exterior';
 import { ReflectionProbe, reflectionUsers } from '../reflections';
@@ -17,11 +17,6 @@ import { toWorld } from './layout';
  * lightmaps (golden hour and night); polished surfaces also reflect a probe captured inside the room.
  * The three vacant rooms share this interior; it is placed at each room's position in the tower.
  */
-const BASE = import.meta.env.BASE_URL;
-const MODEL = `${BASE}models/room.glb`;
-const size = lightmaps.sizes[lowDetail() ? 1 : 0];
-const LIGHTMAPS = [`${BASE}lightmaps/room_golden_${size}.webp`, `${BASE}lightmaps/room_night_${size}.webp`];
-
 /** Lamp shades, the cove strip and the mirror light glow after dark on top of their baked light. */
 const GLOW: Record<string, Color> = {
   cove: new Color('#ffd29a').multiplyScalar(1.6),
@@ -39,11 +34,6 @@ const GLOSS: Record<string, number> = {
   black_glass: 0.45,
   walnut: 0.05,
 };
-
-export function preloadRoom() {
-  useGLTF.preload(MODEL);
-  useTexture.preload(LIGHTMAPS);
-}
 
 function roomMaterial(source: Material, pair: LightmapPair) {
   const src = source as MeshStandardMaterial;
@@ -71,14 +61,15 @@ function glassMaterial(name: string) {
     : new MeshStandardMaterial({ color: '#dfe6ea', metalness: 0.2, roughness: 0.02, transparent: true, opacity: 0.12, depthWrite: false });
 }
 
-export default function RoomScene({ id }: { id: RoomId }) {
+/** Mounted once its files are downloaded (src/lib/roomAssets.ts), and reads them from memory. */
+export default function RoomScene({ id, urls }: { id: RoomId; urls: NonNullable<RoomLoad['urls']> }) {
   const room = getRoom(id);
-  const { nodes } = useGLTF(MODEL) as unknown as { nodes: Record<string, Object3D> };
-  const textures = useTexture(LIGHTMAPS);
+  const { nodes } = useGLTF(urls.model) as unknown as { nodes: Record<string, Object3D> };
+  const textures = useTexture([urls.golden, urls.night]);
   const parts = useMemo(() => {
     const [golden, night] = textures.map((t) => prepareLightmap(t, 1));
     // Exposed for the room, as an interior photograph would be: brighter than the exterior's golden hour.
-    const pair = { golden: golden!, night: night!, goldenScale: lightmaps.scales.room_golden * 3.5, nightScale: lightmaps.scales.room_night };
+    const pair = { golden: golden!, night: { value: night! }, goldenScale: lightmaps.scales.room_golden * 3.5, nightScale: lightmaps.scales.room_night };
     const shell = meshesOf(nodes.room).map((m) => ({ geometry: m.geometry, material: roomMaterial(m.material as Material, pair) }));
     const glass = meshesOf(nodes.room_glass).map((m) => ({ geometry: m.geometry, material: glassMaterial((m.material as Material).name) }));
     return [...shell, ...glass];

@@ -121,6 +121,13 @@ If the existing project direction is deliberately kept on Vite, retain Vite rath
   - It's an HTML/SVG plan with one real button per stop and a dot that marks the camera position and its facing.
   - The dot glides between stops with a CSS transition, which reduced motion turns off.
 
+**Recorded decision (audit fixes: loading, walking, room pane, 2026-12-03):**
+- **Room loading** (`src/lib/roomAssets.ts`): the room model and lightmaps download as blobs with byte progress from `Content-Length` (no percentage is shown when the server sends none). The download starts when a room is selected; the approach holds on the façade with the loader until it is ready, so the view never cuts to an empty black room. A stall of 15 s or a parse error shows Try again, the simplified view and Back to the tower. `fadeScene` cancels earlier fades, so the newest always wins.
+- **Night maps** (`src/scene/nightMaps.ts`): night lightmaps and the night panorama load in the background after the golden-hour scene shows; switching to night waits for them before fading.
+- **Walking** (`src/scene/room/walk.ts`, `RoomCameraRig.tsx`): W A S D and the arrow keys walk at standing height with inertia while the focused room view has the keys; hold-to-walk buttons serve touch. camera-controls stays the only controller. Collisions use the floor-plan geometry in `PLAN` (`src/scene/room/layout.ts`), the same data the navigator draws. Reset returns to the current stop.
+- **Room pane:** radio cards with the room number first, the selected room and Enter pinned at the foot, one demo note. On narrow screens the panel is a bottom sheet over a full-screen scene that folds down to its heading and main action. Clicking the selected room on the tower enters it.
+- **Blender:** bevel faces now take their box's material (they took the first material, which put parquet on pillows and trim).
+
 ### Experience, motion, performance, and access
 
 - Keep the interface minimal, premium, cinematic, and grounded in realistic architecture and interiors. Favor believable scale, material response, lighting, and considered composition over decorative effects.

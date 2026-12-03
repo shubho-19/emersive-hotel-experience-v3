@@ -11,6 +11,8 @@ export function fadeScene(opacity: 0 | 1, ms: number): Promise<void> {
   const el = document.getElementById('scene-fade');
   if (!el) return Promise.resolve();
   const from = getComputedStyle(el).opacity;
+  // The newest fade wins: an older one finishing later must never leave the view black.
+  el.getAnimations().forEach((a) => a.cancel());
   const animation = el.animate([{ opacity: from }, { opacity: String(opacity) }], {
     duration: ms,
     easing: 'ease-in-out',

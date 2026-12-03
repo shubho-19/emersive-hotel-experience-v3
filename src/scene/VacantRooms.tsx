@@ -5,6 +5,7 @@ import { Vector3 } from 'three';
 import { ROOMS, roomIndexOf, type VacantRoom } from '../data/rooms';
 import { BALCONY_DEPTH, GLAZING, floorBase, roomSlot } from '../data/building';
 import { useApp } from '../state/appState';
+import { useReducedMotion } from '../lib/useReducedMotion';
 import { GLAZING_CENTRE_Y, WINDOW_OFFSET } from './FacadeWindows';
 
 /** The frame is the full glazing; the lit pane sits inset within it so vacant rooms read by shape, not only colour. */
@@ -22,6 +23,7 @@ const toCamera = new Vector3();
 function VacantRoomMarker({ room }: { room: VacantRoom }) {
   const { state, dispatch } = useApp();
   const [hovered, setHovered] = useState(false);
+  const reducedMotion = useReducedMotion();
   const labelRef = useRef<HTMLSpanElement>(null);
   const selected = state.selectedRoomId === room.id;
   const slot = roomSlot(room.floor, roomIndexOf(room.id));
@@ -48,9 +50,10 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
     label.style.visibility = toCamera.x * nx + toCamera.z * nz > 0 ? 'visible' : 'hidden';
   });
 
+  // First click (or tap) selects; clicking the selected room again enters it, like the Enter button.
   const select = (event: ThreeEvent<MouseEvent>) => {
     event.stopPropagation();
-    dispatch({ type: 'selectRoom', id: room.id });
+    dispatch(selected ? { type: 'enterRoom', skipMotion: reducedMotion } : { type: 'selectRoom', id: room.id });
   };
 
   return (
@@ -65,7 +68,8 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
       onPointerOut={() => setHovered(false)}
     >
       {/* Warm interior glow behind the glass, inside a brass outline: a shape cue, not only colour. */}
-      <mesh position-z={0.02}>
+      {/* Hidden on the final glide to the glass, where it would fill the view. */}
+      <mesh position-z={0.02} visible={!(selected && state.stage === 'approach')}>
         <planeGeometry args={FRAME_SIZE} />
         <meshBasicMaterial color="#e9b97a" toneMapped={false} />
       </mesh>
@@ -78,6 +82,7 @@ function VacantRoomMarker({ room }: { room: VacantRoom }) {
       <Html position={[0, FRAME_SIZE[1] / 2 + 0.5, BALCONY_DEPTH + 0.3]} center zIndexRange={[10, 0]} aria-hidden="true">
         <span ref={labelRef} className={selected ? 'tower-label is-selected' : 'tower-label'}>
           {room.id}
+          {selected && <span className="tower-label-action"> · Enter</span>}
         </span>
       </Html>
     </group>

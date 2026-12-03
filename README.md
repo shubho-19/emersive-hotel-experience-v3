@@ -11,7 +11,7 @@ A fictional, premium hotel booking experience built with interactive 3D. Visitor
 | 1. Discover the exterior | Done: Blender-built tower and riverside city with baked golden-hour and night lighting, a rendered skyline panorama, leaf-card trees, parked cars and moored boats, reflections of the real scene in water and glass |
 | 2. Select one of three rooms | Done: HTML room list and clickable tower windows, kept in sync |
 | 3. Cinematic walk-in | Done: the approach to the façade, then a 6.5 s glide along the floor plan's camera path (entry, bedroom reveal, lounge, balcony); skippable, and cut instantly with reduced motion |
-| 4. Explore room and balcony | Done: a Blender-built, baked room from the reference floor plan, explored with an HTML floor-plan navigator (Entry, Bathroom, Bedroom, Lounge, Balcony) with a you-are-here marker, and drag to look around |
+| 4. Explore room and balcony | Done: a Blender-built, baked room from the reference floor plan, explored with an HTML floor-plan navigator (Entry, Bathroom, Bedroom, Lounge, Balcony) with a you-are-here marker, drag to look around, and walk with W A S D, the arrow keys or hold-to-walk buttons (with collisions) |
 | Short scroll-led introduction | Not started |
 | 5–6. Laptop transition and simulated booking | Not started |
 
@@ -66,7 +66,7 @@ blender/       build_exterior.py, city.py, vegetation.py, build_room.py and thei
   - **Right:** show the selected room, zoom +/−, rotate left/right, and reset.
   - **Left:** the 3D/Simplified view switch and a pause button for background motion.
   - Every control is a real button with a name, a 44 px target and a visible focus ring. Icon buttons also show their name on hover or focus.
-- Every 3D action has an HTML equivalent: radio buttons for rooms, buttons for orbit, zoom, look-around and viewpoints, and arrow keys on the view controls.
+- Every 3D action has an HTML equivalent: radio buttons for rooms, buttons for orbit, zoom, look-around, viewpoints and walking, and arrow keys on the view controls. Clicking the selected room on the tower enters it, like the Enter button.
 - Drifting clouds, river boats and street traffic can be paused at any time, and are off when `prefers-reduced-motion` is set.
 - Focus moves to the new panel heading at each stage, and changes are announced through a live region.
 - `prefers-reduced-motion` replaces camera flights with instant cuts.

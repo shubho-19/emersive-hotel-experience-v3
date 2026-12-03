@@ -21,7 +21,8 @@ export const bakedUniforms = {
 
 export interface LightmapPair {
   golden: Texture;
-  night: Texture;
+  /** A uniform slot: night maps may arrive after the scene first shows (src/scene/nightMaps.ts). */
+  night: { value: Texture | null };
   goldenScale: number;
   nightScale: number;
 }
@@ -123,7 +124,7 @@ export function bakedMaterial(
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uNight = bakedUniforms.uNight;
     shader.uniforms.uExposure = bakedUniforms.uExposure;
-    shader.uniforms.uLightMapNight = { value: maps?.night ?? null };
+    shader.uniforms.uLightMapNight = maps?.night ?? { value: null };
     shader.uniforms.uScales = { value: [maps?.goldenScale ?? 1, maps?.nightScale ?? 1] };
     shader.uniforms.uSunDir = bakedUniforms.uSunDir;
     shader.uniforms.uSunIrr = bakedUniforms.uSunIrr;

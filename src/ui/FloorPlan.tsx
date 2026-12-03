@@ -1,5 +1,5 @@
 import { useApp, type RoomView } from '../state/appState';
-import { VIEWPOINTS } from '../scene/room/layout';
+import { PLAN, VIEWPOINTS, type Rect } from '../scene/room/layout';
 
 /**
  * The room's floor plan as a navigator, after the reference plan: each stop is a real button placed on its
@@ -23,37 +23,24 @@ const STOPS: { id: RoomView; label: string; at: [x: number, z: number] }[] = [
 ];
 
 /** Plan rectangles as [x0, x1, z0, z1] in room metres. */
-const rect = ([x0, x1, z0, z1]: [number, number, number, number], className: string) => (
-  <rect x={sx(z0)} y={sy(x0)} width={z1 - z0} height={x1 - x0} className={className} />
+const rect = ([x0, x1, z0, z1]: Rect, className: string, key?: number) => (
+  <rect key={key} x={sx(z0)} y={sy(x0)} width={z1 - z0} height={x1 - x0} className={className} />
 );
 
 function Plan() {
   return (
     <svg viewBox={`0 0 ${LENGTH} ${WIDTH}`} aria-hidden="true" className="floor-plan-drawing">
-      {rect([-2.75, 2.75, 0, 2.55], 'fp-balcony')}
-      {rect([-2.75, 2.75, -9.2, 0], 'fp-room')}
-      {/* Partitions: bathroom / bedroom with the tub opening, bathroom / entry passage, WC and shower. */}
-      <path
-        className="fp-wall"
-        d={`M${sx(-5.6)} ${sy(-2.75)} V${sy(-1.35)} M${sx(-5.6)} ${sy(0.15)} V${sy(1.2)} M${sx(-9.2)} ${sy(1.2)} H${sx(-5.6)} M${sx(-9.2)} ${sy(-1.55)} H${sx(-7.9)}`}
-      />
-      {rect([-1.5, 0, -9.2, -7.9], 'fp-fixture')}
-      {rect([-2.35, -1.95, -9.2, -8.62], 'fp-fixture')}
-      {rect([-2.75, -2.2, -7.75, -5.9], 'fp-fixture')}
-      <ellipse cx={sx(-6.75)} cy={sy(-0.6)} rx={0.45} ry={0.85} className="fp-fixture" />
-      {rect([2.15, 2.75, -8.9, -6.2], 'fp-fixture')}
-      {/* Bedroom: bed, nightstands, console, desk, daybed, lounge chair and table. */}
-      {rect([-2.6, -0.4, -4.2, -2.2], 'fp-furniture')}
-      {rect([-2.3, -1.9, -4.2, -2.2], 'fp-detail')}
-      {rect([2.3, 2.75, -4.4, -2.0], 'fp-furniture')}
-      {rect([2.15, 2.75, -1.65, -0.35], 'fp-furniture')}
-      {rect([-2.6, -0.95, -1.05, -0.3], 'fp-furniture')}
-      <circle cx={sx(-1.35)} cy={sy(0.75)} r={0.38} className="fp-furniture" />
-      <circle cx={sx(-0.95)} cy={sy(-0.15)} r={0.35} className="fp-furniture" />
-      {/* Balcony: bistro table, lounger, planter. */}
-      <circle cx={sx(1.2)} cy={sy(-1.45)} r={0.32} className="fp-furniture" />
-      {rect([0.15, 0.85, 0.3, 2.1], 'fp-furniture')}
-      {rect([1.45, 2.65, 1.45, 2.2], 'fp-planter')}
+      {rect([-PLAN.halfWidth, PLAN.halfWidth, 0, PLAN.balconyEdge], 'fp-balcony')}
+      {rect([-PLAN.halfWidth, PLAN.halfWidth, PLAN.back, 0], 'fp-room')}
+      {PLAN.walls.map((r, i) => rect(r, 'fp-wall', i))}
+      {PLAN.fixtures.map((r, i) => rect(r, 'fp-fixture', i))}
+      <ellipse cx={sx(PLAN.tub.z)} cy={sy(PLAN.tub.x)} rx={PLAN.tub.rz} ry={PLAN.tub.rx} className="fp-fixture" />
+      {PLAN.furniture.map((r, i) => rect(r, 'fp-furniture', i))}
+      {rect(PLAN.pillows, 'fp-detail')}
+      {PLAN.round.map(([x, z, r], i) => (
+        <circle key={i} cx={sx(z)} cy={sy(x)} r={r} className="fp-furniture" />
+      ))}
+      {rect(PLAN.planter, 'fp-planter')}
       {/* Glazing with its sliding doors. */}
       <path className="fp-glass" d={`M${sx(0)} ${sy(-2.75)} V${sy(2.75)}`} />
     </svg>
@@ -63,9 +50,8 @@ function Plan() {
 export function FloorPlan() {
   const { state, dispatch } = useApp();
   const here = VIEWPOINTS[state.roomView];
-  const [x, , z] = here.position;
   // Facing, in plan space: +z points right on the plan, +x points down.
-  const angle = Math.atan2(here.lookAt[0] - x, here.lookAt[2] - z);
+  const [x, z, angle] = state.walkAt ?? [here.position[0], here.position[2], Math.atan2(here.lookAt[0] - here.position[0], here.lookAt[2] - here.position[2])];
 
   return (
     <section aria-labelledby="plan-heading" className="floor-plan">
@@ -82,7 +68,7 @@ export function FloorPlan() {
             key={stop.id}
             type="button"
             className="floor-plan-stop"
-            aria-pressed={state.roomView === stop.id}
+            aria-pressed={!state.walkAt && state.roomView === stop.id}
             style={{ left: pct(sx(stop.at[1]), LENGTH), top: pct(sy(stop.at[0]), WIDTH) }}
             onClick={() => dispatch({ type: 'setRoomView', view: stop.id })}
           >

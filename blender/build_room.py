@@ -85,7 +85,7 @@ def shell(b):
     b.box(-W, X_ENTRY, 0, H_LOW, -D, -D + 0.02, "travertine")
     # Ceilings: lowered over the entry and bathroom, with a cove bulkhead around the bedroom.
     b.box(-W, W, H, H + 0.1, Z_BATH, 0, "plaster")
-    b.box(-W, W, H_LOW, H_LOW + 0.1, -D, Z_BATH, "plaster")
+    b.box(-W, W, H_LOW, H_LOW + 0.1, -D, Z_BATH - 0.15, "plaster")  # stops at the bulkhead: no coplanar overlap
     b.box(-W, W, H_LOW, H, Z_BATH - 0.15, Z_BATH, "plaster")
     for x0, x1 in ((-W, -W + 0.35), (W - 0.35, W)):  # bulkheads along both side walls, LED strip on the inner edge
         b.box(x0, x1, H - 0.25, H, Z_BATH, -0.2, "plaster")

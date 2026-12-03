@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
+import { loadNightMaps, nightMaps } from './nightMaps';
 
 /**
  * Time of day as one number: 0 is night, 1 is golden hour. Scene parts read it each frame and blend
@@ -12,14 +13,17 @@ const BLEND_SECONDS = 1.4;
 /** Eases `daylight.value` toward the target, requesting frames only while the blend is moving. */
 export function DaylightBlend({ day, instant }: { day: boolean; instant: boolean }) {
   const invalidate = useThree((s) => s.invalidate);
-  const target = day ? 1 : 0;
 
   useEffect(() => {
-    if (instant) daylight.value = target;
+    // Night waits for its maps (normally already loaded in the background), then fades in.
+    if (!day) void loadNightMaps().then(() => invalidate(), () => undefined);
+    if (instant && (day || nightMaps.ready)) daylight.value = day ? 1 : 0;
     invalidate();
-  }, [target, instant, invalidate]);
+  }, [day, instant, invalidate]);
 
   useFrame((_, delta) => {
+    const target = day || !nightMaps.ready ? 1 : 0;
+    if (instant) daylight.value = target;
     const gap = target - daylight.value;
     if (gap === 0) return;
     const step = Math.min(delta, 0.1) / BLEND_SECONDS;

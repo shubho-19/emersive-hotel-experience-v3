@@ -25,6 +25,7 @@ import { lowDetail } from '../lib/webgl';
 import { PATTERN, bakedMaterial, prepareLightmap, type LightmapPair, type Pattern } from './baked';
 import { eased } from './daylight';
 import { reflectionUsers } from './reflections';
+import { nightSlot } from './nightMaps';
 import { poolWaterMaterial } from './Water';
 
 /**
@@ -37,16 +38,21 @@ const MODEL = `${BASE}models/exterior.glb`;
 const FOLIAGE = `${BASE}textures/foliage.webp`;
 const low = lowDetail();
 const size = (kind: keyof typeof lightmaps.sizes) => lightmaps.sizes[kind][low ? 1 : 0];
+const map = (name: string) => `${BASE}lightmaps/${name}.webp`;
+/** Golden-hour maps load with the scene; night maps follow once it is showing (nightMaps.ts). */
 const LIGHTMAPS = [
-  `site_golden_${size('site')}`,
-  `site_night_${size('site')}`,
-  `module_river_golden_${size('module')}`,
-  `module_river_night_${size('module')}`,
-  `module_city_golden_${size('module')}`,
-  `module_city_night_${size('module')}`,
-  `city_golden_${size('city')}`,
-  `city_night_${size('city')}`,
-].map((name) => `${BASE}lightmaps/${name}.webp`);
+  map(`site_golden_${size('site')}`),
+  map(`module_river_golden_${size('module')}`),
+  map(`module_city_golden_${size('module')}`),
+  map(`city_golden_${size('city')}`),
+];
+const night = (name: string) => nightSlot(map(name), (t) => prepareLightmap(t));
+const NIGHT = {
+  site: night(`site_night_${size('site')}`),
+  river: night(`module_river_night_${size('module')}`),
+  city: night(`module_city_night_${size('module')}`),
+  district: night(`city_night_${size('city')}`),
+};
 
 /** Warm light from lamp heads and the louvred crown, added at night on top of their baked light. */
 const GLOW: Record<string, Color> = {
@@ -71,19 +77,19 @@ function useExteriorAssets() {
   const { nodes } = useGLTF(MODEL) as unknown as { nodes: Record<string, Object3D> };
   const textures = useTexture(LIGHTMAPS);
   const pairs = useMemo(() => {
-    const [sg, sn, rg, rn, cg, cn, dg, dn] = textures.map((t) => prepareLightmap(t));
+    const [sg, rg, cg, dg] = textures.map((t) => prepareLightmap(t));
     const s = lightmaps.scales;
-    const pair = (golden: Texture, night: Texture, goldenScale: number, nightScale: number): LightmapPair => ({
+    const pair = (golden: Texture, night: LightmapPair['night'], goldenScale: number, nightScale: number): LightmapPair => ({
       golden,
       night,
       goldenScale,
       nightScale,
     });
     return {
-      site: pair(sg!, sn!, s.site_golden, s.site_night),
-      river: pair(rg!, rn!, s.module_river_golden, s.module_river_night),
-      city: pair(cg!, cn!, s.module_city_golden, s.module_city_night),
-      district: pair(dg!, dn!, s.city_golden, s.city_night),
+      site: pair(sg!, NIGHT.site, s.site_golden, s.site_night),
+      river: pair(rg!, NIGHT.river, s.module_river_golden, s.module_river_night),
+      city: pair(cg!, NIGHT.city, s.module_city_golden, s.module_city_night),
+      district: pair(dg!, NIGHT.district, s.city_golden, s.city_night),
     };
   }, [textures]);
   return { nodes, pairs };
@@ -278,7 +284,7 @@ function shapeCanopy(geometry: BufferGeometry) {
     v.fromBufferAttribute(pos, i).sub(centre);
     const depth = Math.min(1, Math.hypot(v.x / half.x, v.y / half.y, v.z / half.z));
     const height = (v.y / half.y + 1) / 2;
-    const shade = 0.35 + 0.4 * depth + 0.3 * height;
+    const shade = 0.5 + 0.3 * depth + 0.3 * height;
     v.y += half.y * 0.4; // bias normals upward: the sky lights the top of a canopy
     v.normalize().toArray(normals, i * 3);
     colours.fill(Math.min(1, shade), i * 3, i * 3 + 3);
@@ -321,7 +327,9 @@ export function Trees() {
   return (
     <>
       {groups.groups.map((g) =>
-        g.parts.map((p, i) => <TreeInstances key={`${g.kind}${i}`} geometry={p.geometry} material={p.material} rows={g.rows} />),
+        g.parts.map((p, i) => (
+          <TreeInstances key={`${g.kind}${i}`} geometry={p.geometry} material={p.material} rows={g.rows} tint={p.material === groups.materials[0]} />
+        )),
       )}
     </>
   );
@@ -329,14 +337,21 @@ export function Trees() {
 
 const scale = new Vector3();
 
-function TreeInstances({ geometry, material, rows }: { geometry: BufferGeometry; material: Material; rows: TreeRow[] }) {
+/** Each canopy a slightly different green, from fresh yellow-green to deep olive, so no two trees match. */
+const FRESH = new Color(1.12, 1.1, 0.82);
+const DEEP = new Color(0.78, 0.86, 0.74);
+const tintOf = new Color();
+
+function TreeInstances({ geometry, material, rows, tint }: { geometry: BufferGeometry; material: Material; rows: TreeRow[]; tint: boolean }) {
   const ref = useRef<InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current;
     if (!mesh) return;
     rows.forEach(([, x, y, z, yaw, s], i) => {
       mesh.setMatrixAt(i, matrix.makeRotationY(yaw).scale(scale.setScalar(s)).setPosition(x, y, z));
+      if (tint) mesh.setColorAt(i, tintOf.lerpColors(FRESH, DEEP, Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1));
     });
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.computeBoundingSphere();
   }, [rows]);

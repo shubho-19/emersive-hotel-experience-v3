@@ -5,6 +5,8 @@ import { getRoom, roomIndexOf, type RoomId } from '../data/rooms';
 import { useApp } from '../state/appState';
 import { useReducedMotion } from '../lib/useReducedMotion';
 import { beat, fadeScene } from '../lib/fade';
+import { loadRoomAssets, whenRoomReady } from '../lib/roomAssets';
+import { loadNightMaps } from './nightMaps';
 
 const { ACTION } = CameraControlsImpl;
 
@@ -58,6 +60,9 @@ export function CameraRig() {
     controls.saveState();
     if (selectedRef.current) void focusSelected(false);
     void fadeScene(0, smooth ? 450 : 0); // first load, or returning from a room
+    // The golden-hour scene is showing: fetch the night set in the background.
+    const night = setTimeout(() => void loadNightMaps().catch(() => undefined), 1500);
+    return () => clearTimeout(night);
   }, []);
 
   useEffect(() => {
@@ -74,13 +79,17 @@ export function CameraRig() {
     const { p, eye, nx, nz, rx, rz } = facade(id);
     controls.enabled = false;
     controls.minDistance = 1;
-    // Warm the room's code and furniture while the camera moves.
-    void import('./room/RoomScene').then((room) => room.preloadRoom());
+    // Download the room while the camera moves (usually already done on selection).
+    void import('./room/RoomScene');
+    void loadRoomAssets();
 
     // Beats are time-boxed (about 3 s in total) so the walk-in stays brief; Skip ends it at any point.
     void (async () => {
       controls.smoothTime = 0.45;
       await beat(focusSelected(true), 1100);
+      if (cancelled) return;
+      // Hold on the façade, with the loader showing, until the room is here: never cut to an empty view.
+      await whenRoomReady();
       if (cancelled) return;
       controls.smoothTime = 0.5;
       const out = BALCONY_DEPTH + 2.2;

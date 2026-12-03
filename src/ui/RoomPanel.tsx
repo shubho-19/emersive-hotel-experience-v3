@@ -35,16 +35,16 @@ export function RoomPanel() {
       <h1 id="panel-heading" tabIndex={-1}>
         Room {room.id}
       </h1>
-      <p className="lede">
-        {room.type} on floor {room.floor}. Drag to look around, or choose a spot on the plan.
-      </p>
-
-      <FloorPlan />
-
-      <section className="room-details" aria-label="Room details">
-        <RoomFacts />
-        <p className="hint">Booking on this site is a demonstration. No reservation is made.</p>
-      </section>
+      <div id="panel-body" className="sheet-body">
+        <p className="lede">
+          {room.type} on floor {room.floor}. Drag to look around, walk with the keys, or choose a spot on the plan.
+        </p>
+        <FloorPlan />
+        <section className="room-details" aria-label="Room details">
+          <RoomFacts />
+          <p className="demo-note">Demo only. No booking is made and no payment is taken.</p>
+        </section>
+      </div>
 
       <button type="button" className="button-quiet" onClick={() => dispatch({ type: 'exitRoom' })}>
         Back to the tower

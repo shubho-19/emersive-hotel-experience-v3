@@ -1,6 +1,7 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import { shows3d, useApp, type CameraApi } from '../state/appState';
 import { useReducedMotion } from '../lib/useReducedMotion';
+import { press, release, type Move } from '../scene/room/walk';
 
 const STEP = Math.PI / 8;
 
@@ -13,6 +14,8 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
+  forward: <path d="M12 19V5M6 11l6-6 6 6" />,
+  back: <path d="M12 5v14M6 13l6 6 6-6" />,
   minus: <path d="M5 12h14" />,
   left: (
     <>
@@ -57,6 +60,37 @@ function Icon({ name }: { name: keyof typeof ICONS }) {
 function IconButton({ label, icon, onClick, pressed }: { label: string; icon: string; onClick: () => void; pressed?: boolean }) {
   return (
     <button type="button" className="map-button" aria-label={label} aria-pressed={pressed} data-tip={label} onClick={onClick}>
+      <Icon name={icon} />
+    </button>
+  );
+}
+
+/** Walks while held, by pointer, touch, or Space/Enter, like the W and S keys. */
+function HoldButton({ label, icon, move }: { label: string; icon: string; move: Move }) {
+  const stop = () => release(move);
+  return (
+    <button
+      type="button"
+      className="map-button"
+      aria-label={label}
+      data-tip={label}
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        press(move);
+      }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onLostPointerCapture={stop}
+      onKeyDown={(e) => {
+        if (e.key === ' ' || e.key === 'Enter') {
+          e.preventDefault();
+          press(move);
+        }
+      }}
+      onKeyUp={stop}
+      onBlur={stop}
+      onContextMenu={(e) => e.preventDefault()}
+    >
       <Icon name={icon} />
     </button>
   );
@@ -118,6 +152,12 @@ export function ViewControls() {
             <div className="map-group" role="group" aria-label="Zoom">
               <IconButton label="Zoom in" icon="plus" onClick={camera((api) => api.zoom(0.8))} />
               <IconButton label="Zoom out" icon="minus" onClick={camera((api) => api.zoom(1.25))} />
+            </div>
+          )}
+          {inRoom && (
+            <div className="map-group" role="group" aria-label="Walk">
+              <HoldButton label="Walk forward (hold)" icon="forward" move="forward" />
+              <HoldButton label="Walk back (hold)" icon="back" move="back" />
             </div>
           )}
           <div className="map-group" role="group" aria-label={inRoom ? 'Turn' : 'Rotate'}>

@@ -41,3 +41,86 @@ export function toWorld(id: RoomId, floor: number, p: Point): [number, number, n
   const s = Math.sin(rotationY);
   return [origin[0] + p[0] * c + p[2] * s, origin[1] + p[1], origin[2] - p[0] * s + p[2] * c];
 }
+
+/** The inverse of toWorld, on the floor: room-local [x, z] of a world position. */
+export function toLocal(id: RoomId, floor: number, wx: number, wz: number): [number, number] {
+  const { origin, rotationY } = roomFrame(floor, roomIndexOf(id));
+  const c = Math.cos(rotationY);
+  const s = Math.sin(rotationY);
+  const dx = wx - origin[0];
+  const dz = wz - origin[2];
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+
+/** [x0, x1, z0, z1] in room metres. */
+export type Rect = readonly [number, number, number, number];
+/** [x, z, radius]. */
+export type Round = readonly [number, number, number];
+
+/**
+ * The floor plan, matching blender/build_room.py: drawn by the floor-plan navigator and used as the
+ * walls and furniture a walking visitor bumps into. Room: x across the bay (±2.75), z from the corridor
+ * wall (−9.2) to the glazing (0); the balcony runs to its rail.
+ */
+export const PLAN = {
+  halfWidth: 2.75,
+  back: -9.2,
+  balconyEdge: 2.55,
+  /** Inside face of the balcony rail, and the fins either side of the balcony. */
+  rail: 2.26,
+  balconyHalfWidth: 2.5,
+  /** Sliding doors in the glazing: the opening's half-width. */
+  doorHalfWidth: 0.9,
+  /** Partitions as thin rectangles: bathroom/bedroom (with the tub opening), bathroom/passage, WC. */
+  walls: [
+    [-2.75, -1.35, -5.66, -5.54],
+    [0.15, 1.2, -5.66, -5.54],
+    [1.14, 1.26, -9.2, -5.6],
+    [-1.61, -1.49, -9.2, -7.9],
+  ] as Rect[],
+  /** Shower, WC, vanity, wardrobe; the tub is round. */
+  fixtures: [
+    [-1.5, 0, -9.2, -7.9],
+    [-2.35, -1.95, -9.2, -8.62],
+    [-2.75, -2.2, -7.75, -5.9],
+    [2.15, 2.75, -8.9, -6.2],
+  ] as Rect[],
+  tub: { x: -0.6, z: -6.75, rx: 0.85, rz: 0.45 },
+  /** Bed, console, desk, daybed; on the balcony, the lounger. */
+  furniture: [
+    [-2.6, -0.4, -4.2, -2.2],
+    [2.3, 2.75, -4.4, -2.0],
+    [2.15, 2.75, -1.65, -0.35],
+    [-2.6, -0.95, -1.05, -0.3],
+    [0.15, 0.85, 0.3, 2.1],
+  ] as Rect[],
+  /** Lounge chair and side table; on the balcony, the bistro table and its two chairs. */
+  round: [
+    [0.75, -1.35, 0.38],
+    [-0.15, -0.95, 0.35],
+    [-1.45, 1.2, 0.32],
+    [-2.15, 1.3, 0.3],
+    [-0.75, 1.3, 0.3],
+  ] as Round[],
+  planter: [1.45, 2.65, 1.45, 2.2] as Rect,
+  /** Pillows on the bed: drawn only. */
+  pillows: [-2.3, -1.9, -4.2, -2.2] as Rect,
+} as const;
+
+/** Half the width of a standing visitor, for collisions. */
+const BODY = 0.3;
+
+const hitsRect = (x: number, z: number, [x0, x1, z0, z1]: Rect) =>
+  Math.hypot(x - Math.max(x0, Math.min(x, x1)), z - Math.max(z0, Math.min(z, z1))) < BODY;
+
+/** Whether a visitor standing at room-local [x, z] would be inside a wall, the glazing, the rail or furniture. */
+export function blocked(x: number, z: number): boolean {
+  const onBalcony = z > 0;
+  const half = onBalcony ? PLAN.balconyHalfWidth : PLAN.halfWidth;
+  if (Math.abs(x) > half - BODY || z < PLAN.back + BODY || z > PLAN.rail - BODY) return true;
+  if (Math.abs(z) < BODY && Math.abs(x) > PLAN.doorHalfWidth - BODY) return true; // glazing beside the doors
+  const { tub } = PLAN;
+  if (((x - tub.x) / (tub.rx + BODY)) ** 2 + ((z - tub.z) / (tub.rz + BODY)) ** 2 < 1) return true;
+  if ([...PLAN.walls, ...PLAN.fixtures, ...PLAN.furniture, PLAN.planter].some((r) => hitsRect(x, z, r))) return true;
+  return PLAN.round.some(([cx, cz, r]) => Math.hypot(x - cx, z - cz) < r + BODY);
+}
